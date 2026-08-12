@@ -67,6 +67,8 @@ FULLRACING_MAP_SOURCE=/home/jetson/simple_f1tenth_drl \
 
 Jetson 冷启动时 Gym 的 Numba/LLVM 首次编译可能超过 15 秒；矩阵只把 simulator bridge 的启动握手预算设为 120 秒，内部 recorder/monitor 仍跟随非 simulator 进程的 15 秒预算。这段时间发生在计时车辆运行之前，不改变每个 case 的 15/120 秒评测时长。工具不依赖机器上偶然存在的 JIT cache。
 
+生成器会用 benchmark 自身的 `CaseManifest` 做一次幂等规范化，将 `package://` 车辆合同解析到当前源码快照，并固定所有 ROS 参数顺序；根 manifest 与 runner 内部 immutable manifest 必须严格等值，否则 campaign 按基础设施失败处理。
+
 环境也可单独核验：
 
 ```bash

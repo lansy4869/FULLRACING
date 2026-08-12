@@ -10,12 +10,24 @@ import hashlib
 import math
 import os
 from pathlib import Path
+import sys
 from typing import Any, Dict, Mapping, MutableMapping, Sequence, Tuple
 
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+for source_root in (
+    ROOT / "src/slash_navigation/vda_rhp_core",
+    ROOT / "src/slash_sim/vda_rhp_benchmark",
+):
+    source_text = str(source_root)
+    if source_text not in sys.path:
+        sys.path.insert(0, source_text)
+
+from vda_rhp_benchmark.manifest import CaseManifest  # noqa: E402
+
+
 TRACKS = ("mco", "aut", "gbr")
 SCAN_SEED = 12345
 START_INDEX = 1
@@ -217,7 +229,10 @@ def derive_case(
         raise AssertionError("simulator drive topic must remain private")
     if case["planner_drive_topic"] != "/drive_vda_shadow":
         raise AssertionError("controller drive topic must remain shadow-only")
-    return dict(case)
+    canonical = CaseManifest.from_dict(case).to_dict()
+    if CaseManifest.from_dict(canonical).to_dict() != canonical:
+        raise AssertionError("generated manifest normalization is not idempotent")
+    return canonical
 
 
 def write_exclusive(output: Path, case: Mapping[str, Any]) -> None:

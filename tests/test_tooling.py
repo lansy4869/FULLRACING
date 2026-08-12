@@ -8,6 +8,7 @@ import yaml
 
 from tools.generate_case import derive_case
 from tools.run_simulation import load_matrix, summarize
+from vda_rhp_benchmark.manifest import CaseManifest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +52,8 @@ def test_generated_case_is_randomization_bound_and_drive_isolated(track, variant
     )
     assert simulator["startup_timeout_s"] == 120.0
     assert case["fullracing_bridge_startup_timeout_s"] == 120.0
+    assert CaseManifest.from_dict(case).to_dict() == case
+    assert case["vehicle_contract_path"].startswith(str(ROOT))
 
 
 def test_clean_path_excludes_the_old_workspace():
