@@ -173,6 +173,14 @@ paper matrix 中的 `anchor` 只做固定 RNG=12345 的描述性复现；10 个�
 算法。论文应另做相同速度/转角/加速度 envelope 的次要实验，并同时报告两张表。
 一次六方法三赛道 anchor 约 0.8 小时/0.7 GiB；10-seed pilot 约 8 小时/7 GiB。
 
+2026-08-13 已在提交 `137dbfc` 上完成一轮 18 格 anchor：18/18 证据有效。
+v9 相对 Battle 在 MCO、AUT、GBR 的首圈时间分别缩短 6.633%、6.496%、
+6.707%；FTG 三赛道均碰撞，Disparity 三赛道均完圈但净空很低，RHP 三赛道
+均无碰撞但 120 秒未完圈。完整方法身份、表格、证据哈希与可引用限制见
+[`docs/research/paper_baseline_anchor_2026-08-13.md`](docs/research/paper_baseline_anchor_2026-08-13.md)。
+该 anchor 只有一个 simulator seed，不能产生显著性结论；所有 mapless 完圈格也
+仍未达到冻结的 `0.43 m` 绝对净空门。
+
 依赖 commit、Python 精确版本和九个地图资产 SHA256 都在 `config/` 中冻结。`simple_f1tenth_drl` 根目录没有可确认的 LICENSE，因此地图由使用者从固定上游 commit 获取，本仓库不重新分发。
 
 ## 安全状态
