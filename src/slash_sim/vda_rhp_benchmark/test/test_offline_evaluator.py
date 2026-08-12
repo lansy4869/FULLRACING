@@ -112,6 +112,23 @@ def held_window_grouped(status_records, command_records):
     }
 
 
+def held_path(receipt_ns, source_ns):
+    from geometry_msgs.msg import PoseStamped
+    from nav_msgs.msg import Path
+
+    message = Path()
+    stamp(message.header, source_ns)
+    message.header.frame_id = "base_link"
+    for index in range(3):
+        pose = PoseStamped()
+        stamp(pose.header, source_ns)
+        pose.header.frame_id = "base_link"
+        pose.pose.position.x = 0.2 * index
+        pose.pose.orientation.w = 1.0
+        message.poses.append(pose)
+    return receipt_ns, message
+
+
 def held_start_events():
     return [
         {"event": "benchmark_run_arm", "time_s": 10.0},
@@ -408,6 +425,65 @@ def test_active_window_keeps_first_causal_unsafe_command_for_fail_closed_audit()
     assert window.causal_command_source_stamp_ns == causal_source_ns
     assert selected["/drive_vda_shadow"][0] is unsafe
     assert math.isnan(selected["/drive_vda_shadow"][0][1].drive.speed)
+
+
+def test_active_window_includes_causal_planner_path_published_before_drive():
+    causal_source_ns = 1_800_000_000
+    causal_path = held_path(1_850_000_000, causal_source_ns)
+    grouped = held_window_grouped(
+        (
+            held_status(1_000_000_000, 0, 0.0),
+            held_status(2_000_000_000, 1, 0.02, causal_source_ns),
+            held_status(2_500_000_000, 2, 0.04, causal_source_ns),
+        ),
+        (
+            held_command(1_900_000_000, causal_source_ns),
+            held_command(2_400_000_000, 2_400_000_000),
+        ),
+    )
+    grouped["/vda_rhp/committed_trajectory"] = (
+        held_path(1_700_000_000, 1_700_000_000),
+        causal_path,
+        held_path(2_300_000_000, 2_300_000_000),
+    )
+
+    selected, window = _select_active_run_window(
+        grouped,
+        0.04,
+        RunOutcome(status="completed", reason="duration_reached"),
+    )
+
+    assert window.start_ns == 1_900_000_000
+    assert window.leading_planner_path_included is True
+    assert selected["/vda_rhp/committed_trajectory"][0] is causal_path
+    assert selected["/vda_rhp/committed_trajectory"][1][0] == 2_300_000_000
+
+
+def test_active_window_rejects_duplicate_causal_planner_paths():
+    causal_source_ns = 1_800_000_000
+    grouped = held_window_grouped(
+        (
+            held_status(1_000_000_000, 0, 0.0),
+            held_status(2_000_000_000, 1, 0.02, causal_source_ns),
+            held_status(2_500_000_000, 2, 0.04, causal_source_ns),
+        ),
+        (
+            held_command(1_900_000_000, causal_source_ns),
+            held_command(2_400_000_000, 2_400_000_000),
+        ),
+    )
+    grouped["/vda_rhp/committed_trajectory"] = (
+        held_path(1_850_000_000, causal_source_ns),
+        held_path(1_860_000_000, causal_source_ns),
+        held_path(2_300_000_000, 2_300_000_000),
+    )
+
+    with pytest.raises(EvidenceFinalizationError, match="ambiguous committed"):
+        _select_active_run_window(
+            grouped,
+            0.04,
+            RunOutcome(status="completed", reason="duration_reached"),
+        )
 
 
 @pytest.mark.parametrize(

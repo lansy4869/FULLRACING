@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -64,6 +65,30 @@ def test_anchor_plan_is_an_exact_ordered_eighteen_cell_grid():
     assert len(
         {(cell["track"], cell["method"], cell["seed"]) for cell in cells}
     ) == 18
+
+
+def test_empty_metrics_reports_the_durable_finalization_failure(tmp_path):
+    campaign = load_campaign()
+    leaf = tmp_path / "run/method/track/seed"
+    leaf.mkdir(parents=True)
+    (leaf / "metrics.json").write_text("{}\n", encoding="utf-8")
+    events = (
+        {"event": "case_running", "time_s": 1.0},
+        {
+            "event": "evidence_finalization_failed",
+            "time_s": 2.0,
+            "error_type": "EvidenceFinalizationError",
+            "reason": "planner transaction mismatch",
+        },
+    )
+    (leaf / "events.jsonl").write_text(
+        "".join(json.dumps(event) + "\n" for event in events),
+        encoding="utf-8",
+    )
+
+    assert campaign.evidence_failure_reason(tmp_path) == (
+        "evidence finalization failed: planner transaction mismatch"
+    )
 
 
 @pytest.mark.parametrize("runner_exit", (0, 1))

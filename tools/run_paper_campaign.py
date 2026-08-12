@@ -437,6 +437,29 @@ def locate_metrics(result_root: Path) -> Path:
     return matches[0]
 
 
+def evidence_failure_reason(result_root: Path) -> str:
+    """Recover the runner's durable first finalization error, if present."""
+
+    matches = list(result_root.rglob("events.jsonl"))
+    if len(matches) != 1 or matches[0].is_symlink() or not matches[0].is_file():
+        return "cell evidence is incomplete"
+    try:
+        events = load_statuses(matches[0])
+    except (CampaignError, OSError, ValueError):
+        return "cell evidence is incomplete"
+    failures = [
+        event
+        for event in events
+        if event.get("event") == "evidence_finalization_failed"
+    ]
+    if len(failures) != 1:
+        return "cell evidence is incomplete"
+    reason = failures[0].get("reason")
+    if not isinstance(reason, str) or not reason:
+        return "cell evidence finalization failed"
+    return "evidence finalization failed: {}".format(reason)
+
+
 def relative_path(root: Path, value: object, label: str) -> Path:
     if not isinstance(value, str) or not value:
         raise CampaignError("{} must be a relative path".format(label))
@@ -579,6 +602,8 @@ def validate_cell(
         raise CampaignError("cell metrics must be a mapping")
     evidence = metrics.get("evidence")
     if not isinstance(evidence, Mapping) or evidence.get("method") != plan_cell["method"]:
+        if metrics == {}:
+            raise CampaignError(evidence_failure_reason(result_root))
         raise CampaignError("cell metrics method does not match the plan")
     validate_metrics_manifest_binding(metrics, metrics_path, final_manifest)
     validity, race_outcome = classify_metrics(metrics, runner_exit_code)

@@ -426,6 +426,7 @@ class ActiveRunWindow:
     first_status_ns: int
     causal_command_source_stamp_ns: int
     prestart_status_count: int
+    leading_planner_path_included: bool
 
 
 @dataclass(frozen=True)
@@ -2070,6 +2071,25 @@ def _select_active_run_window(grouped, duration_s, outcome):
         )
     run_start_ns = min(command_start_ns, first_active.timestamp_ns)
 
+    leading_planner_path = None
+    if "/vda_rhp/committed_trajectory" in grouped:
+        matches = tuple(
+            record
+            for record in grouped["/vda_rhp/committed_trajectory"]
+            if _header_stamp_ns(record[1], "leading committed trajectory")
+            == first_active.last_command_source_stamp_ns
+        )
+        if len(matches) > 1:
+            raise EvidenceFinalizationError(
+                "first simulator step has ambiguous committed trajectory evidence"
+            )
+        if matches and matches[0][0] < run_start_ns:
+            if run_start_ns - matches[0][0] > _NATIVE_TOPIC_MAX_GAP_NS:
+                raise EvidenceFinalizationError(
+                    "first simulator step committed trajectory receipt is stale"
+                )
+            leading_planner_path = matches[0]
+
     if outcome.status == "completed":
         terminal = next(
             (
@@ -2132,6 +2152,10 @@ def _select_active_run_window(grouped, duration_s, outcome):
         )
         for topic, records in grouped.items()
     }
+    if leading_planner_path is not None:
+        selected["/vda_rhp/committed_trajectory"] = (
+            leading_planner_path,
+        ) + selected["/vda_rhp/committed_trajectory"]
     selected[status_topic] = tuple(
         status_records[
             active_index:active_index + terminal_active_index + 1
@@ -2149,6 +2173,7 @@ def _select_active_run_window(grouped, duration_s, outcome):
             first_active.last_command_source_stamp_ns
         ),
         prestart_status_count=len(prestart),
+        leading_planner_path_included=leading_planner_path is not None,
     )
 
 
