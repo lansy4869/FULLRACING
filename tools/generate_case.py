@@ -7,6 +7,7 @@ import argparse
 import copy
 from dataclasses import dataclass
 import hashlib
+import math
 import os
 from pathlib import Path
 from typing import Any, Dict, Mapping, MutableMapping, Sequence, Tuple
@@ -144,6 +145,15 @@ def derive_case(
     )
     locked_variant = matrix.get("variants", {}).get(variant_id, {})
     locked_templates = matrix.get("canonical_template_sha256", {})
+    conditions = matrix.get("conditions", {})
+    bridge_startup_timeout_s = conditions.get("bridge_startup_timeout_s")
+    if (
+        isinstance(bridge_startup_timeout_s, bool)
+        or not isinstance(bridge_startup_timeout_s, (int, float))
+        or not math.isfinite(float(bridge_startup_timeout_s))
+        or not 30.0 <= float(bridge_startup_timeout_s) <= 300.0
+    ):
+        raise ValueError("matrix bridge startup timeout must be within 30..300 seconds")
     if (
         locked_variant.get("method") != variant.method
         or locked_variant.get("ros_domain_id") != variant.domain
@@ -188,7 +198,12 @@ def derive_case(
     case["canonical_mco_template"] = str(template)
     case["canonical_mco_template_sha256"] = sha256_file(template)
 
-    bridge_argv = argv_of(process_by_role(case, "simulator"), "simulator")
+    bridge_process = process_by_role(case, "simulator")
+    bridge_process["startup_timeout_s"] = float(bridge_startup_timeout_s)
+    case["fullracing_bridge_startup_timeout_s"] = float(
+        bridge_startup_timeout_s
+    )
+    bridge_argv = argv_of(bridge_process, "simulator")
     set_parameter(bridge_argv, "map_base", assets["map_base"])
     set_parameter(bridge_argv, "centerline_csv", assets["centerline_csv"])
     set_parameter(bridge_argv, "scan_seed", SCAN_SEED)

@@ -106,7 +106,6 @@ def initialize_root(requested: Path, resume: bool) -> Path:
         raise CampaignError("campaign root must not be a symlink")
     frozen = root / "matrix.lock.yaml"
     digest_path = root / "matrix.lock.sha256"
-    profile_path = root / "profile.lock.yaml"
     matrix_bytes = MATRIX_PATH.read_bytes()
     digest = sha256_bytes(matrix_bytes)
     if resume:
@@ -282,7 +281,10 @@ def run_apex_audit(cell_root: Path, metrics: Mapping[str, Any]) -> str:
         "FULLRACING_F110_ROOT", str(ROOT / ".deps/f1tenth_gym")
     )
     shell = (
-        "set -e; unset AMENT_PREFIX_PATH COLCON_PREFIX_PATH CMAKE_PREFIX_PATH PYTHONPATH; "
+        "set -e; "
+        "export PATH=/opt/ros/foxy/bin:/usr/local/sbin:/usr/local/bin:"
+        "/usr/sbin:/usr/bin:/sbin:/bin; "
+        "unset AMENT_PREFIX_PATH COLCON_PREFIX_PATH CMAKE_PREFIX_PATH PYTHONPATH; "
         "unset LD_LIBRARY_PATH PKG_CONFIG_PATH; "
         "set +u; source \"$1\"; source \"$2\"; set -u; "
         "export PYTHONPATH=\"$3/gym:${PYTHONPATH:-}\"; "
@@ -598,12 +600,36 @@ def main(argv: Sequence[str] | None = None) -> int:
                     },
                 )
                 raise CampaignError("{} infrastructure failed".format(cell_id))
-            metrics_path, metrics = validate_metrics(
-                cell_root,
-                expected_track=track,
-                expected_variant=variant,
-                expected_duration_s=duration,
-            )
+            try:
+                metrics_path, metrics = validate_metrics(
+                    cell_root,
+                    expected_track=track,
+                    expected_variant=variant,
+                    expected_duration_s=duration,
+                )
+            except CampaignError as error:
+                append_status(
+                    root,
+                    {
+                        "index": index,
+                        "cell_id": cell_id,
+                        "track": track,
+                        "variant": variant,
+                        "duration_s": duration,
+                        "started_utc": started,
+                        "finished_utc": utc_now(),
+                        "runner_exit_code": runner_exit,
+                        "evidence_status": "INFRASTRUCTURE_FAILURE",
+                        "detail": "invalid or incomplete evidence: {}".format(
+                            error
+                        ),
+                    },
+                )
+                raise CampaignError(
+                    "{} infrastructure failed after runner exit {}: {}".format(
+                        cell_id, runner_exit, error
+                    )
+                ) from error
             append_status(
                 root,
                 {

@@ -65,6 +65,8 @@ FULLRACING_MAP_SOURCE=/home/jetson/simple_f1tenth_drl \
 
 六组正式 case 固定使用 `simulator_scan_seed=12345`、`start_index=1`、`dt=0.02 s`。旧证据目录名里的 `seed_001` 只是历史标签；当时 Gym 未显式传参而实际也使用默认 RNG 12345。FULLRACING 把标签修正为 `seed_12345`，物理随机条件不变，但不再沿用会误导的旧命名。
 
+Jetson 冷启动时 Gym 的 Numba/LLVM 首次编译可能超过 15 秒；矩阵只为 bridge 启动握手预留 120 秒，这段时间发生在计时车辆运行之前，不改变每个 case 的 15/120 秒评测时长。工具不依赖机器上偶然存在的 JIT cache。
+
 环境也可单独核验：
 
 ```bash

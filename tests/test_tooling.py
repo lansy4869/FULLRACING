@@ -46,6 +46,17 @@ def test_generated_case_is_randomization_bound_and_drive_isolated(track, variant
     assert "/drive" not in all_arguments
     assert "scan_seed:=12345" in all_arguments
     assert "start_index:=1" in all_arguments
+    simulator = next(
+        process for process in case["processes"] if process["role"] == "simulator"
+    )
+    assert simulator["startup_timeout_s"] == 120.0
+    assert case["fullracing_bridge_startup_timeout_s"] == 120.0
+
+
+def test_clean_path_excludes_the_old_workspace():
+    source = (ROOT / "tools/clean_path.sh").read_text(encoding="utf-8")
+    assert "/home/jetson/slash_ws" not in source
+    assert "/opt/ros/foxy/bin" in source
 
 
 def test_full_matrix_is_sequential_complete_and_balanced():

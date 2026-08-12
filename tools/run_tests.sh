@@ -3,6 +3,10 @@
 
 set -Eeuo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/clean_path.sh"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ROS_SETUP="${FULLRACING_ROS_SETUP:-/opt/ros/foxy/setup.bash}"
 F110_ROOT="${FULLRACING_F110_ROOT:-$ROOT/.deps/f1tenth_gym}"

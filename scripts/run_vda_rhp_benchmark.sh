@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/../tools/clean_path.sh"
+
 usage() {
   echo "Usage: $0 --manifest PATH --results-root PATH --entrypoint COMMAND --run-id ID --method NAME --track NAME --seed N --domain N --vehicle-domain N --ros-localhost-only 1" >&2
   exit 2

@@ -3,6 +3,10 @@
 
 set -Eeuo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/clean_path.sh"
+
 usage() {
   echo "usage: tools/run_case.sh {mco|aut|gbr} {battle|v9} DURATION_S NEW_RESULTS_ROOT" >&2
   exit 2
@@ -38,6 +42,7 @@ PY
 for required in \
   "$ROS_SETUP" \
   "$OVERLAY/local_setup.bash" \
+  "$ROOT/tools/clean_path.sh" \
   "$ROOT/tools/generate_case.py" \
   "$ROOT/scripts/run_vda_rhp_benchmark.sh" \
   "$ROOT/tools/write_case_identity.py"; do
@@ -154,6 +159,7 @@ IDENTITY_INPUTS=(
   "$ROOT/config/track_assets.sha256"
   "$ROOT/tools/generate_case.py"
   "$ROOT/tools/run_case.sh"
+  "$ROOT/tools/clean_path.sh"
   "$ROOT/scripts/run_vda_rhp_benchmark.sh"
   "$ROOT/src/slash_navigation/vda_rhp_planner/config/vehicle.yaml"
   "$ROOT/src/slash_sim/vda_rhp_benchmark/config/bag_topics.yaml"

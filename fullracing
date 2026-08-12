@@ -3,6 +3,8 @@
 
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck disable=SC1091
+source "$ROOT/tools/clean_path.sh"
 
 usage() {
   cat >&2 <<'EOF'
