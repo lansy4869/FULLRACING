@@ -30,10 +30,13 @@ from visualization_msgs.msg import Marker
 import f110_gym  # noqa: F401 - registers f110-v0 with gym
 
 from f1tenth_gym_ros_bridge.simulation_state import (
+    BenchmarkRunGate,
     CommandWatchdog,
+    EpisodeEndWarningLatch,
     ExperimentAccumulator,
     RelativeOdomOrigin,
     create_f110_environment,
+    drive_command_is_finite,
     full_scan_view,
     racing_scan_view,
     resolve_bridge_vehicle_contract,
@@ -54,6 +57,14 @@ class F1TenthGymBridge(Node):
 
         self.declare_parameter("benchmark_mode", False)
         self.benchmark_mode = bool(self.get_parameter("benchmark_mode").value)
+        self.declare_parameter("benchmark_hold_until_command", False)
+        self.benchmark_hold_until_command = bool(
+            self.get_parameter("benchmark_hold_until_command").value
+        )
+        if self.benchmark_hold_until_command and not self.benchmark_mode:
+            raise ValueError(
+                "benchmark_hold_until_command requires benchmark_mode=true"
+            )
         self.declare_parameter("map_base", "")
         self.declare_parameter("map_ext", ".png")
         self.declare_parameter("centerline_csv", "")
@@ -168,6 +179,10 @@ class F1TenthGymBridge(Node):
         self.last_drive = np.array([[0.0, 0.0]], dtype=np.float64)
         self.sim_step = 0
         self.episode_stopped = False
+        self.episode_end_warning = EpisodeEndWarningLatch()
+        self.benchmark_run_gate = BenchmarkRunGate(
+            self.benchmark_hold_until_command
+        )
         self.wall_start_s = time.monotonic()
         self.command_watchdog = CommandWatchdog(self.command_timeout_s)
         self.experiment = ExperimentAccumulator(self.centerline)
@@ -277,6 +292,13 @@ class F1TenthGymBridge(Node):
     def _drive_callback(self, msg):
         receipt_time = self.get_clock().now()
         receipt_wall_s = time.monotonic()
+        if not drive_command_is_finite(msg.drive):
+            self.get_logger().error(
+                "rejected non-finite command before simulator actuation"
+            )
+            return
+        if self.benchmark_run_gate.start():
+            self.wall_start_s = receipt_wall_s
         steer = float(np.clip(msg.drive.steering_angle, -math.pi / 4.0, math.pi / 4.0))
         speed = float(np.clip(msg.drive.speed, -1.0, 8.0))
         self.last_drive = np.array([[steer, speed]], dtype=np.float64)
@@ -304,7 +326,7 @@ class F1TenthGymBridge(Node):
 
     def _step(self):
         step_wall_s = time.monotonic()
-        if not self.episode_stopped:
+        if not self.episode_stopped and self.benchmark_run_gate.started:
             drive = self.last_drive
             if self.benchmark_mode:
                 command = self.command_watchdog.command_at(step_wall_s)
@@ -331,15 +353,18 @@ class F1TenthGymBridge(Node):
                 if self.benchmark_mode:
                     self.command_watchdog.update(0.0, 0.0, step_wall_s)
 
-            if self.done or collision:
+            episode_ended = bool(self.done or collision)
+            if self.episode_end_warning.should_report(episode_ended):
                 self.get_logger().warn(
                     "gym episode ended: done=%s collision=%s"
                     % (self.done, collision)
                 )
+            if episode_ended:
                 if self.auto_reset_on_collision:
                     self.obs, _, self.done, _ = self.env.reset(
                         poses=self.start_pose.copy()
                     )
+                    self.episode_end_warning.reset()
                     self.last_drive = np.array([[0.0, 0.0]], dtype=np.float64)
                     if self.benchmark_mode:
                         self.command_watchdog.update(0.0, 0.0, step_wall_s)
@@ -376,7 +401,9 @@ class F1TenthGymBridge(Node):
         self._publish_experiment_status(stamp, time.monotonic())
 
     def _publish_experiment_status(self, stamp, now_wall_s):
-        wall_elapsed_s = max(0.0, float(now_wall_s) - self.wall_start_s)
+        wall_elapsed_s = self.benchmark_run_gate.wall_elapsed_s(
+            now_wall_s, self.wall_start_s
+        )
         sim_time_s = self.sim_step * self.timestep
         status = ExperimentStatus()
         status.header.stamp = stamp

@@ -1,10 +1,93 @@
+import math
+from types import SimpleNamespace
+
 import numpy as np
+import pytest
 
 from f1tenth_gym_ros_bridge.simulation_state import (
+    BenchmarkRunGate,
     CommandWatchdog,
+    EpisodeEndWarningLatch,
     ExperimentAccumulator,
     RelativeOdomOrigin,
+    drive_command_is_finite,
 )
+
+
+def test_benchmark_run_gate_holds_until_exactly_the_first_start():
+    gate = BenchmarkRunGate(True)
+
+    assert gate.started is False
+    assert gate.wall_elapsed_s(20.0, 10.0) == 0.0
+    assert gate.start() is True
+    assert gate.started is True
+    assert gate.start() is False
+    assert gate.wall_elapsed_s(20.0, 10.0) == 10.0
+
+
+def test_nonbenchmark_run_gate_starts_immediately():
+    gate = BenchmarkRunGate(False)
+
+    assert gate.started is True
+    assert gate.start() is False
+
+
+@pytest.mark.parametrize(
+    "now_s,start_s",
+    (
+        (float("nan"), 1.0),
+        (float("inf"), 1.0),
+        (1.0, float("nan")),
+        (1.0, float("-inf")),
+    ),
+)
+def test_run_gate_rejects_nonfinite_wall_clocks(now_s, start_s):
+    gate = BenchmarkRunGate(True)
+
+    with pytest.raises(ValueError, match="finite"):
+        gate.wall_elapsed_s(now_s, start_s)
+
+
+def test_run_gate_held_wall_time_is_zero_and_started_time_is_nonnegative():
+    gate = BenchmarkRunGate(True)
+
+    assert gate.wall_elapsed_s(1_000_000.0, -1_000_000.0) == 0.0
+    assert gate.start() is True
+    assert gate.wall_elapsed_s(9.0, 10.0) == 0.0
+    assert math.isfinite(gate.wall_elapsed_s(12.5, 10.0))
+
+
+def test_drive_command_finite_contract_covers_all_five_fields():
+    fields = {
+        "steering_angle": 0.1,
+        "steering_angle_velocity": 0.0,
+        "speed": 1.0,
+        "acceleration": 0.0,
+        "jerk": 0.0,
+    }
+    assert drive_command_is_finite(SimpleNamespace(**fields)) is True
+    for name in fields:
+        invalid = dict(fields)
+        invalid[name] = float("nan")
+        assert drive_command_is_finite(SimpleNamespace(**invalid)) is False
+
+
+def test_episode_end_warning_is_edge_triggered_and_rearms_after_recovery():
+    latch = EpisodeEndWarningLatch()
+
+    assert latch.should_report(False) is False
+    assert latch.should_report(True) is True
+    assert latch.should_report(True) is False
+    assert latch.should_report(False) is False
+    assert latch.should_report(True) is True
+
+
+def test_episode_end_warning_rearms_after_explicit_reset():
+    latch = EpisodeEndWarningLatch()
+
+    assert latch.should_report(True) is True
+    latch.reset()
+    assert latch.should_report(True) is True
 
 
 def test_collision_is_latched_and_reset_count_stays_zero_without_auto_reset():

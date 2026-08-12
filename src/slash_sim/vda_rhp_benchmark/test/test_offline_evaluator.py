@@ -19,6 +19,8 @@ from vda_rhp_benchmark.offline_evaluator import (
     FinalizationRequest,
     GraphIdentityContract,
     RunOutcome,
+    _select_active_run_window,
+    _validate_held_benchmark_events,
     _validate_source_stamp_coverage,
     commit_deferred_verdict,
     finalize_case_evidence,
@@ -54,6 +56,131 @@ def binding(path):
 def stamp(header, timestamp_ns):
     header.stamp.sec = int(timestamp_ns // 1_000_000_000)
     header.stamp.nanosec = int(timestamp_ns % 1_000_000_000)
+
+
+def held_status(
+    receipt_ns,
+    sim_step,
+    wall_elapsed_s,
+    command_source_ns=0,
+    collision=False,
+):
+    """Build one held-benchmark status without starting a ROS node."""
+
+    from vda_rhp_msgs.msg import ExperimentStatus
+
+    message = ExperimentStatus()
+    stamp(message.header, receipt_ns)
+    message.sim_step = sim_step
+    message.sim_time_s = sim_step * 0.02
+    message.wall_elapsed_s = wall_elapsed_s
+    message.real_time_factor = 0.0 if sim_step == 0 else 1.0
+    message.collision = collision
+    message.collision_count = 1 if collision else 0
+    message.reset_count = 0
+    message.progress_m = 0.0 if sim_step == 0 else 0.01 * sim_step
+    message.lap_count = 0
+    message.last_lap_time_s = 0.0
+    message.last_command_source_stamp.sec = int(
+        command_source_ns // 1_000_000_000
+    )
+    message.last_command_source_stamp.nanosec = int(
+        command_source_ns % 1_000_000_000
+    )
+    return receipt_ns, message
+
+
+def held_command(receipt_ns, source_ns, speed_mps=1.0):
+    """Build one native controller command with independent source/receipt."""
+
+    from ackermann_msgs.msg import AckermannDriveStamped
+
+    message = AckermannDriveStamped()
+    stamp(message.header, source_ns)
+    message.drive.steering_angle = 0.0
+    message.drive.steering_angle_velocity = 0.0
+    message.drive.speed = speed_mps
+    message.drive.acceleration = 0.0
+    message.drive.jerk = 0.0
+    return receipt_ns, message
+
+
+def held_window_grouped(status_records, command_records):
+    return {
+        "/f1tenth_gym/experiment_status": tuple(status_records),
+        "/drive_vda_shadow": tuple(command_records),
+    }
+
+
+def held_start_events():
+    return [
+        {"event": "benchmark_run_arm", "time_s": 10.0},
+        {
+            "event": "relay_armed",
+            "source": "private_drive_relay",
+            "time_s": 10.1,
+        },
+        {
+            "event": "benchmark_run_started",
+            "source": "experiment_status_monitor",
+            "time_s": 10.2,
+            "status_generation": 3,
+            "graph_generation": 4,
+            "sim_step": 1,
+            "sim_time_s": 0.02,
+            "wall_elapsed_s": 0.02,
+        },
+        {
+            "event": "benchmark_run_start_acknowledged",
+            "time_s": 10.3,
+            "benchmark_started_at_s": 10.2,
+        },
+        {
+            "event": "case_running",
+            "time_s": 10.4,
+            "benchmark_started_at_s": 10.2,
+        },
+        {"event": "cleanup_started", "time_s": 131.0},
+    ]
+
+
+def test_held_benchmark_events_bind_ordered_monotonic_typed_start():
+    events = held_start_events()
+    _validate_held_benchmark_events(events, len(events) - 1)
+
+
+@pytest.mark.parametrize(
+    "mutate,match",
+    (
+        (
+            lambda events: events[1].update(time_s=9.0),
+            "clocks are invalid or out of order",
+        ),
+        (
+            lambda events: events[2].update(status_generation=-1),
+            "identities disagree",
+        ),
+        (
+            lambda events: events[2].update(graph_generation="4"),
+            "identities disagree",
+        ),
+        (
+            lambda events: events[2].update(wall_elapsed_s=999.0),
+            "identities disagree",
+        ),
+        (
+            lambda events: events[4].update(time_s=132.0),
+            "must precede cleanup",
+        ),
+    ),
+)
+def test_held_benchmark_events_reject_forged_time_and_generation(
+    mutate, match
+):
+    events = held_start_events()
+    mutate(events)
+    with pytest.raises(EvidenceFinalizationError, match=match):
+        _validate_held_benchmark_events(events, len(events) - 1)
 
 
 def messages_by_topic():
@@ -121,6 +248,302 @@ def messages_by_topic():
             "/vda_benchmark/ground_truth/odom", timestamp_ns, odom,
         ))
     return records
+
+
+def test_active_window_requires_and_accepts_exact_step_zero_to_step_one():
+    causal_source_ns = 1_800_000_000
+    statuses = (
+        held_status(1_000_000_000, 0, 0.0),
+        held_status(2_000_000_000, 1, 0.02, causal_source_ns),
+        held_status(2_500_000_000, 2, 0.04, causal_source_ns),
+    )
+    commands = (
+        held_command(1_900_000_000, causal_source_ns),
+        held_command(2_400_000_000, 2_400_000_000),
+    )
+
+    selected, window = _select_active_run_window(
+        held_window_grouped(statuses, commands),
+        0.04,
+        RunOutcome(status="completed", reason="duration_reached"),
+    )
+
+    assert window.start_ns == 1_900_000_000
+    assert window.first_status_ns == 2_000_000_000
+    assert window.prestart_status_count == 1
+    assert [record[1].sim_step for record in selected[
+        "/f1tenth_gym/experiment_status"
+    ]] == [1, 2]
+
+
+def test_active_window_rejects_step_zero_to_step_eighty_one_jump():
+    causal_source_ns = 1_800_000_000
+    grouped = held_window_grouped(
+        (
+            held_status(1_000_000_000, 0, 0.0),
+            held_status(2_000_000_000, 81, 0.02, causal_source_ns),
+            held_status(2_500_000_000, 82, 0.04, causal_source_ns),
+        ),
+        (
+            held_command(1_900_000_000, causal_source_ns),
+            held_command(2_400_000_000, 2_400_000_000),
+        ),
+    )
+
+    with pytest.raises(EvidenceFinalizationError, match="exact first simulator step"):
+        _select_active_run_window(
+            grouped,
+            0.04,
+            RunOutcome(status="completed", reason="duration_reached"),
+        )
+
+
+@pytest.mark.parametrize(
+    "field,value,match",
+    (
+        ("current_lap_time_s", 0.1, "frozen reset state"),
+        ("rejected_progress_jump_count", 1, "frozen reset state"),
+        ("real_time_factor", 1.0, "frozen reset state"),
+        ("command_transport_age_valid", True, "frozen reset state"),
+        ("command_transport_age_ms", 1.0, "transport age validity"),
+    ),
+)
+def test_active_window_rejects_nonzero_prestart_transport_or_lap_state(
+    field, value, match
+):
+    causal_source_ns = 1_800_000_000
+    prestart = held_status(1_000_000_000, 0, 0.0)
+    setattr(prestart[1], field, value)
+    grouped = held_window_grouped(
+        (
+            prestart,
+            held_status(2_000_000_000, 1, 0.02, causal_source_ns),
+            held_status(2_500_000_000, 2, 0.04, causal_source_ns),
+        ),
+        (
+            held_command(1_900_000_000, causal_source_ns),
+            held_command(2_400_000_000, 2_400_000_000),
+        ),
+    )
+
+    with pytest.raises(EvidenceFinalizationError, match=match):
+        _select_active_run_window(
+            grouped,
+            0.04,
+            RunOutcome(status="completed", reason="duration_reached"),
+        )
+
+
+def test_active_window_rejects_prestart_command_source_stamp():
+    causal_source_ns = 1_800_000_000
+    prestart = held_status(1_000_000_000, 0, 0.0)
+    prestart[1].last_command_source_stamp.sec = 1
+    grouped = held_window_grouped(
+        (
+            prestart,
+            held_status(2_000_000_000, 1, 0.02, causal_source_ns),
+            held_status(2_500_000_000, 2, 0.04, causal_source_ns),
+        ),
+        (
+            held_command(1_900_000_000, causal_source_ns),
+            held_command(2_400_000_000, 2_400_000_000),
+        ),
+    )
+
+    with pytest.raises(EvidenceFinalizationError, match="frozen reset state"):
+        _select_active_run_window(
+            grouped,
+            0.04,
+            RunOutcome(status="completed", reason="duration_reached"),
+        )
+
+
+def test_active_window_late_causal_drive_receipt_does_not_crop_first_status():
+    causal_source_ns = 1_800_000_000
+    first_active_ns = 2_000_000_000
+    causal_receipt_ns = 2_100_000_000
+    grouped = held_window_grouped(
+        (
+            held_status(1_000_000_000, 0, 0.0),
+            held_status(first_active_ns, 1, 0.02, causal_source_ns),
+            held_status(2_500_000_000, 2, 0.04, causal_source_ns),
+        ),
+        (
+            held_command(causal_receipt_ns, causal_source_ns),
+            held_command(2_400_000_000, 2_400_000_000),
+        ),
+    )
+
+    selected, window = _select_active_run_window(
+        grouped,
+        0.04,
+        RunOutcome(status="completed", reason="duration_reached"),
+    )
+
+    assert window.start_ns == first_active_ns
+    assert selected["/f1tenth_gym/experiment_status"][0][0] == first_active_ns
+    assert selected["/drive_vda_shadow"][0][0] == causal_receipt_ns
+
+
+def test_active_window_keeps_first_causal_unsafe_command_for_fail_closed_audit():
+    causal_source_ns = 1_800_000_000
+    unsafe = held_command(
+        1_900_000_000, causal_source_ns, speed_mps=float("nan")
+    )
+    grouped = held_window_grouped(
+        (
+            held_status(1_000_000_000, 0, 0.0),
+            held_status(2_000_000_000, 1, 0.02, causal_source_ns),
+            held_status(2_500_000_000, 2, 0.04, causal_source_ns),
+        ),
+        (unsafe, held_command(2_400_000_000, 2_400_000_000)),
+    )
+
+    selected, window = _select_active_run_window(
+        grouped,
+        0.04,
+        RunOutcome(status="completed", reason="duration_reached"),
+    )
+
+    assert window.causal_command_source_stamp_ns == causal_source_ns
+    assert selected["/drive_vda_shadow"][0] is unsafe
+    assert math.isnan(selected["/drive_vda_shadow"][0][1].drive.speed)
+
+
+@pytest.mark.parametrize(
+    "terminal_wall_s,match",
+    (
+        (0.50, "no duration-bound terminal status"),
+        (2.01, "exceeds duration tolerance"),
+    ),
+)
+def test_active_window_completed_duration_fails_when_short_or_overlong(
+    terminal_wall_s, match
+):
+    causal_source_ns = 1_800_000_000
+    grouped = held_window_grouped(
+        (
+            held_status(1_000_000_000, 0, 0.0),
+            held_status(2_000_000_000, 1, 0.02, causal_source_ns),
+            held_status(2_500_000_000, 2, terminal_wall_s, causal_source_ns),
+        ),
+        (
+            held_command(1_900_000_000, causal_source_ns),
+            held_command(2_400_000_000, 2_400_000_000),
+        ),
+    )
+
+    with pytest.raises(EvidenceFinalizationError, match=match):
+        _select_active_run_window(
+            grouped,
+            1.0,
+            RunOutcome(status="completed", reason="duration_reached"),
+        )
+
+
+def test_active_window_collision_plateau_ends_at_first_collision_sample():
+    causal_source_ns = 1_800_000_000
+    first_collision = held_status(
+        2_500_000_000, 2, 0.04, causal_source_ns, collision=True
+    )
+    plateau = held_status(
+        3_000_000_000, 2, 0.50, causal_source_ns, collision=True
+    )
+    grouped = held_window_grouped(
+        (
+            held_status(1_000_000_000, 0, 0.0),
+            held_status(2_000_000_000, 1, 0.02, causal_source_ns),
+            first_collision,
+            plateau,
+        ),
+        (
+            held_command(1_900_000_000, causal_source_ns),
+            held_command(2_400_000_000, 2_400_000_000),
+            held_command(2_800_000_000, 2_800_000_000),
+        ),
+    )
+
+    selected, window = _select_active_run_window(
+        grouped,
+        120.0,
+        RunOutcome(status="collision", reason="collision_observed"),
+    )
+
+    assert window.end_ns == first_collision[0]
+    assert selected["/f1tenth_gym/experiment_status"][-1] is first_collision
+    assert plateau not in selected["/f1tenth_gym/experiment_status"]
+    assert [item[0] for item in selected["/drive_vda_shadow"]] == [
+        1_900_000_000,
+        2_400_000_000,
+    ]
+
+
+def test_collision_window_retains_late_same_step_simulator_frame():
+    from nav_msgs.msg import Odometry
+    from sensor_msgs.msg import LaserScan
+
+    causal_source_ns = 1_800_000_000
+    first_source_ns = 2_000_000_000
+    collision_source_ns = 2_500_000_000
+    first_collision = held_status(
+        2_500_000_000,
+        2,
+        0.04,
+        causal_source_ns,
+        collision=True,
+    )
+    plateau = held_status(
+        3_000_000_000,
+        2,
+        0.50,
+        causal_source_ns,
+        collision=True,
+    )
+
+    def frame(message_type, source_ns):
+        message = message_type()
+        stamp(message.header, source_ns)
+        return message
+
+    grouped = held_window_grouped(
+        (
+            held_status(1_000_000_000, 0, 0.0),
+            held_status(
+                2_000_000_000, 1, 0.02, causal_source_ns
+            ),
+            first_collision,
+            plateau,
+        ),
+        (
+            held_command(1_900_000_000, causal_source_ns),
+            held_command(2_400_000_000, 2_400_000_000),
+        ),
+    )
+    grouped["/scan"] = (
+        (2_010_000_000, frame(LaserScan, first_source_ns)),
+        (2_510_000_000, frame(LaserScan, collision_source_ns)),
+    )
+    grouped["/odom"] = (
+        (2_020_000_000, frame(Odometry, first_source_ns)),
+        (2_520_000_000, frame(Odometry, collision_source_ns)),
+    )
+    grouped["/vda_benchmark/ground_truth/odom"] = (
+        (2_030_000_000, frame(Odometry, first_source_ns)),
+        (2_530_000_000, frame(Odometry, collision_source_ns)),
+    )
+
+    selected, window = _select_active_run_window(
+        grouped,
+        120.0,
+        RunOutcome(status="collision", reason="collision_observed"),
+    )
+
+    assert window.end_ns == 2_530_000_000
+    assert selected["/scan"][-1][0] == 2_510_000_000
+    assert selected["/odom"][-1][0] == 2_520_000_000
+    assert selected["/vda_benchmark/ground_truth/odom"][-1][0] == 2_530_000_000
+    assert selected["/f1tenth_gym/experiment_status"][-1] is first_collision
+    assert plateau not in selected["/f1tenth_gym/experiment_status"]
 
 
 def write_bag(case_directory, records=None, required_topics=None):

@@ -12,6 +12,7 @@ conditions:
   timestep_s: 0.02
   command_timeout_s: 0.20
   bridge_startup_timeout_s: 120.0
+  benchmark_hold_until_command: true
   simulator_start_index: 1
   vehicle_ros_domain_id: 10
   ros_localhost_only: true
@@ -142,6 +143,7 @@ profiles:
     performance_claim: variance_estimation_only
 analysis:
   experimental_unit: one fresh track x seed x method process run
+  startup_protocol: warm-to-ready; simulator physics and scan RNG stay at reset until the audited relay arm, while controllers may warm on repeated reset observations; this is not a cold-start comparison
   primary_contrast: v9_vs_battle
   primary_endpoint_order:
     - clean_completion_without_collision

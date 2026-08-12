@@ -190,6 +190,9 @@ def derive_case(
     case["seed"] = scan_seed
     case["scan_seed"] = scan_seed
     case["start_index"] = int(conditions["simulator_start_index"])
+    case["benchmark_hold_until_command"] = bool(
+        conditions["benchmark_hold_until_command"]
+    )
     case["duration_s"] = duration_s
     case["variant_id"] = method_id
     case["paper_group"] = registry["group"]
@@ -206,6 +209,10 @@ def derive_case(
         ("centerline_csv", assets["centerline_csv"]),
         ("scan_seed", scan_seed),
         ("start_index", conditions["simulator_start_index"]),
+        (
+            "benchmark_hold_until_command",
+            str(bool(conditions["benchmark_hold_until_command"])).lower(),
+        ),
     ):
         set_parameter(bridge_argv, name, value)
 

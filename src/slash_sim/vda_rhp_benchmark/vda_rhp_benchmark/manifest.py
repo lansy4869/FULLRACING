@@ -192,7 +192,9 @@ _PROCESS_ENVIRONMENT_KEYS = _NUMERICAL_THREAD_ENVIRONMENT_KEYS | frozenset(
         "VDA_RHP_CASE_SEED",
     }
 )
-_RUNNER_ENVIRONMENT_KEYS = frozenset({"VDA_RHP_EVENTS_PATH"})
+_RUNNER_ENVIRONMENT_KEYS = frozenset(
+    {"VDA_RHP_EVENTS_PATH", "VDA_RHP_GATED_RELAY"}
+)
 _PACKAGE_URI_PATTERN = re.compile(
     r"^package://(?P<package>[A-Za-z0-9][A-Za-z0-9_-]*)/"
     r"(?P<resource>[^/][A-Za-z0-9_./-]*)$"
@@ -547,6 +549,7 @@ def _validate_node_parameters(
     if payload == ("f1tenth_gym_ros_bridge", "f1tenth_gym_bridge"):
         allowed = common | {
             "benchmark_mode",
+            "benchmark_hold_until_command",
             "map_base",
             "centerline_csv",
             "start_index",
@@ -568,6 +571,7 @@ def _validate_node_parameters(
         if unknown:
             raise ValueError("unapproved ROS parameter: {}".format(sorted(unknown)))
         _validated_bool_parameter(parameters, "benchmark_mode", True)
+        _validated_bool_parameter(parameters, "benchmark_hold_until_command")
         _validated_bool_parameter(parameters, "auto_reset_on_collision", False)
         for name in ("publish_path", "publish_markers", "publish_map"):
             _validated_bool_parameter(parameters, name, False)
@@ -1962,6 +1966,31 @@ class CaseManifest:
                     raise ValueError(
                         "simulator drive_topic must equal bridge_drive_topic"
                     )
+                hold_in_manifest = "benchmark_hold_until_command" in data
+                hold_in_parameters = "benchmark_hold_until_command" in parameters
+                if hold_in_manifest != hold_in_parameters:
+                    raise ValueError(
+                        "benchmark_hold_until_command must be bound in both "
+                        "the manifest and bridge parameters"
+                    )
+                if hold_in_manifest:
+                    manifest_hold = _boolean(
+                        data["benchmark_hold_until_command"],
+                        "benchmark_hold_until_command",
+                    )
+                    parameter_hold = (
+                        parameters["benchmark_hold_until_command"].lower()
+                        == "true"
+                    )
+                    if manifest_hold != parameter_hold:
+                        raise ValueError(
+                            "bridge benchmark_hold_until_command disagrees "
+                            "with manifest"
+                        )
+                    if parameters.get("timestep") != "0.02":
+                        raise ValueError(
+                            "held benchmark requires explicit timestep:=0.02"
+                        )
             elif process.role == "relay":
                 for option, expected in (
                     ("--input-topic", planner_topic),
@@ -1972,6 +2001,11 @@ class CaseManifest:
                         raise ValueError(
                             "relay {} must match manifest endpoint".format(option)
                         )
+
+        if data.get("benchmark_hold_until_command") is True and not relay_enabled:
+            raise ValueError(
+                "benchmark_hold_until_command requires relay_enabled=true"
+            )
 
         return cls(
             case_id=_component(data["case_id"], "case_id"),

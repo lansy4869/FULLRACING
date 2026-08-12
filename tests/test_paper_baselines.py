@@ -90,7 +90,10 @@ def test_projection_binds_real_scan_seed_and_is_idempotent(track, method, seed):
     )
     simulator = [p for p in case["processes"] if p["role"] == "simulator"][0]
     assert case["seed"] == case["scan_seed"] == seed
+    assert case["benchmark_hold_until_command"] is True
+    assert case["relay_enabled"] is True
     assert "scan_seed:={}".format(seed) in simulator["argv"]
+    assert "benchmark_hold_until_command:=true" in simulator["argv"]
     assert all(
         process["environment"]["VDA_RHP_CASE_SEED"] == str(seed)
         for process in case["processes"]
