@@ -1,0 +1,156 @@
+schema: fullracing.paper_baseline_campaign
+schema_version: 1
+execution_mode: sequential_only
+title: LiDAR-first mapless racing baselines with a map-aware upper bound
+references:
+  follow_the_gap_original: https://doi.org/10.1016/j.robot.2012.05.021
+  bdevan5_f1tenth_benchmarks: https://github.com/BDEvan5/f1tenth_benchmarks
+  disparity_extender_description: https://www.nathanotterness.com/2019/04/the-disparity-extender-algorithm-and.html
+  rhp_2025: https://doi.org/10.1007/s12555-025-0581-9
+  pure_pursuit_original: https://publications.ri.cmu.edu/implementation-of-the-pure-pursuit-path-tracking-algorithm
+conditions:
+  timestep_s: 0.02
+  command_timeout_s: 0.20
+  bridge_startup_timeout_s: 120.0
+  benchmark_hold_until_command: true
+  simulator_start_index: 1
+  vehicle_ros_domain_id: 10
+  ros_localhost_only: true
+  auto_reset_on_collision: false
+  public_drive_topic_forbidden: /drive
+  controller_topic: /drive_vda_shadow
+  simulator_topic: /drive_sim
+  duration_s: 120.0
+comparison_regime: native_as_configured
+method_limits:
+  battle: {declared_command_ceiling_mps: 2.70, maximum_steering_rad: 0.4189}
+  ftg: {declared_command_ceiling_mps: 5.00, maximum_steering_rad: 0.40}
+  disparity: {declared_command_ceiling_mps: 3.00, maximum_steering_rad: 0.4189}
+  rhp_fixed: {declared_command_ceiling_mps: 1.00, maximum_steering_rad: 0.4189}
+  v9: {declared_command_ceiling_mps: 3.20, maximum_steering_rad: 0.4189}
+  global_pp: {declared_command_ceiling_mps: 3.00, maximum_steering_rad: 0.4189}
+tracks: [mco, aut, gbr]
+pilot_seeds:
+  derivation: first uint32 of SHA256("FULLRACING-paper-pilot-v1-%02d" % index), big-endian
+  values: [1317784026, 2855971259, 1995074354, 1564218337, 2578152240,
+           4059559644, 3893045986, 3133058059, 3065402417, 2932812276]
+anchor_seed:
+  value: 12345
+  role: deterministic reproduction anchor; excluded from blind confirmatory inference
+methods:
+  battle:
+    group: mapless_primary
+    method: battle_fast2_download_baseline
+    canonical_template: src/slash_sim/vda_rhp_benchmark/config/cases/mco_battle_fast2_baseline_lap.yaml
+    canonical_template_sha256: 62a9871217f292c43d4e6c2eae04f568b2a65839efb68478da64f56a6ee2af14
+    executable: [vda_rhp_benchmark, vda_rhp_battle_fast2_baseline]
+    ros_domain_id: 149
+    online_inputs: [/scan]
+    provenance: user-frozen engineering baseline; not a published exact literature implementation
+  ftg:
+    group: mapless_primary
+    method: bdevan5_ftg_functional
+    canonical_template: src/slash_sim/vda_rhp_benchmark/config/cases/mco_bdevan5_ftg_functional_lap.yaml
+    canonical_template_sha256: 94fcb61d158a6ec7441cfc621c7675e1a213392c24ca05966826a0768c34e2c3
+    executable: [spaceracing_2026, bdevan5_ftg_functional]
+    ros_domain_id: 167
+    online_inputs: [/scan]
+    provenance: behavior-derived Apache-2.0 functional adapter pinned to BDEvan5 commit c9730789dd0fa85fc18dd4b600c5246e134ebe22; not the Sezer-Gokasan original code
+  disparity:
+    group: mapless_primary
+    method: disparity_extender_functional
+    canonical_template: src/slash_sim/vda_rhp_benchmark/config/cases/mco_disparity_extender_lap.yaml
+    canonical_template_sha256: c066be4e564ec2f0227433015d54b2d93038a858515d46b22c7a64ae8730870b
+    executable: [spaceracing_2026, disparity_extender_functional]
+    ros_domain_id: 168
+    online_inputs: [/scan]
+    provenance: independent implementation from the public 2019 algorithm description; no third-party code copied
+  rhp_fixed:
+    group: mapless_primary
+    method: rhp_2025_functional
+    canonical_template: src/slash_sim/vda_rhp_benchmark/config/cases/mco_rhp_fixed_lap.yaml
+    canonical_template_sha256: 017882bbf707fc9dea984c020be7106d32ddfc299321c6d654e3d3c6a9322eed
+    executable: [vda_rhp_planner, vda_rhp_controller]
+    ros_domain_id: 146
+    online_inputs: [/scan, /odom]
+    provenance: full-text-informed independent functional reproduction of Kusuma-Kim 2025 using an OSQP LTV backend; not their exact code or CasADi/IPOPT NMPC
+  v9:
+    group: mapless_primary
+    method: mapless_rh_local_time_gain_v9
+    canonical_template: src/slash_sim/vda_rhp_benchmark/config/cases/mco_mapless_rh_local_time_gain_lap.yaml
+    canonical_template_sha256: 7e02b7de457ad27c85c6527ee33d48d6e9b5e5645f80081eed912dc366a71036
+    executable: [spaceracing_2026, mapless_rh_local_time_gain]
+    ros_domain_id: 162
+    online_inputs: [/scan, /odom]
+    provenance: proposed FULLRACING method
+  global_pp:
+    group: map_aware_upper_bound
+    method: global_centerline_pure_pursuit
+    canonical_template: src/slash_sim/vda_rhp_benchmark/config/cases/mco_global_pure_pursuit_lap.yaml
+    canonical_template_sha256: 56e9760a46dc1fc16049c17514ab31d76dd120f39d1530c2495658fb907dd5b5
+    executable: [spaceracing_2026, global_centerline_pure_pursuit]
+    ros_domain_id: 174
+    online_inputs: [/odom]
+    privileged_inputs: [complete_centerline, simulator_reset_relative_pose]
+    provenance: independent Coulter-style geometric Pure Pursuit; system upper bound only, excluded from the fair mapless ranking
+profiles:
+  smoke:
+    duration_s: 15.0
+    seeds: [12345]
+    tracks: [mco]
+    methods: [battle, ftg, disparity, rhp_fixed, v9, global_pp]
+    cells:
+      - {track: mco, method: battle, seed: 12345}
+      - {track: mco, method: ftg, seed: 12345}
+      - {track: mco, method: disparity, seed: 12345}
+      - {track: mco, method: rhp_fixed, seed: 12345}
+      - {track: mco, method: v9, seed: 12345}
+      - {track: mco, method: global_pp, seed: 12345}
+    performance_claim: false
+  anchor:
+    duration_s: 120.0
+    seeds: [12345]
+    tracks: [mco, aut, gbr]
+    methods: [battle, ftg, disparity, rhp_fixed, v9, global_pp]
+    # Explicit, immutable order. The descriptive anchor is intentionally
+    # counter-ordered across tracks to reduce cold-start/thermal confounding.
+    cells:
+      - {track: mco, method: battle, seed: 12345}
+      - {track: mco, method: ftg, seed: 12345}
+      - {track: mco, method: disparity, seed: 12345}
+      - {track: mco, method: rhp_fixed, seed: 12345}
+      - {track: mco, method: v9, seed: 12345}
+      - {track: mco, method: global_pp, seed: 12345}
+      - {track: aut, method: global_pp, seed: 12345}
+      - {track: aut, method: v9, seed: 12345}
+      - {track: aut, method: rhp_fixed, seed: 12345}
+      - {track: aut, method: disparity, seed: 12345}
+      - {track: aut, method: ftg, seed: 12345}
+      - {track: aut, method: battle, seed: 12345}
+      - {track: gbr, method: disparity, seed: 12345}
+      - {track: gbr, method: v9, seed: 12345}
+      - {track: gbr, method: battle, seed: 12345}
+      - {track: gbr, method: global_pp, seed: 12345}
+      - {track: gbr, method: ftg, seed: 12345}
+      - {track: gbr, method: rhp_fixed, seed: 12345}
+    performance_claim: descriptive_reproduction_only
+  pilot:
+    duration_s: 120.0
+    seeds: [1317784026, 2855971259, 1995074354, 1564218337, 2578152240,
+            4059559644, 3893045986, 3133058059, 3065402417, 2932812276]
+    tracks: [mco, aut, gbr]
+    methods: [battle, ftg, disparity, rhp_fixed, v9, global_pp]
+    performance_claim: variance_estimation_only
+analysis:
+  experimental_unit: one fresh track x seed x method process run
+  startup_protocol: warm-to-ready; simulator physics and scan RNG stay at reset until the audited relay arm, while controllers may warm on repeated reset observations; this is not a cold-start comparison
+  primary_contrast: v9_vs_battle
+  primary_endpoint_order:
+    - clean_completion_without_collision
+    - first_clean_lap_time_conditional_on_paired_completion
+  dnf_categories: [collision, timeout_no_lap, invalid_control, infrastructure]
+  dnf_rule: never delete or replace with an artificial lap time
+  paired_common_random_numbers: true
+  native_regime_caveat: speed ceilings differ by method; this profile compares configured end-to-end systems, not path geometry under a matched speed envelope
+  multiple_comparisons: Holm for planned secondary contrasts
+  map_aware_rule: report global_pp separately; never include it in the mapless rank or causal claim

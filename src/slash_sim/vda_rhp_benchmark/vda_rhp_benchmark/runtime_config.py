@@ -68,6 +68,8 @@ _METHOD_TOPIC_AUTHORITY = MappingProxyType(
     {
         "battle_fast2_download_baseline": _ZERO_COMMAND_TOPICS,
         "bdevan5_ftg_functional": _ZERO_COMMAND_TOPICS,
+        "disparity_extender_functional": _ZERO_COMMAND_TOPICS,
+        "global_centerline_pure_pursuit": _ZERO_COMMAND_TOPICS,
         "mapless_rh_highspeed_hybrid": _ZERO_COMMAND_TOPICS,
         "mapless_rh_highspeed_hybrid_fresh": _ZERO_COMMAND_TOPICS,
         "mapless_rh_continuous_v8": _MAPLESS_RH_CONTINUOUS_TOPICS,
@@ -90,6 +92,8 @@ _GATE_PROFILE_BY_METHOD = MappingProxyType(
     {
         "battle_fast2_download_baseline": "foundation",
         "bdevan5_ftg_functional": "foundation",
+        "disparity_extender_functional": "foundation",
+        "global_centerline_pure_pursuit": "foundation",
         "mapless_rh_highspeed_hybrid": "foundation",
         "mapless_rh_highspeed_hybrid_fresh": "foundation",
         "mapless_rh_continuous_v8": "foundation_continuous",
@@ -108,6 +112,8 @@ _GATE_TOPIC_PROFILE_BY_METHOD = MappingProxyType(
     {
         "battle_fast2_download_baseline": "zero_command",
         "bdevan5_ftg_functional": "zero_command",
+        "disparity_extender_functional": "zero_command",
+        "global_centerline_pure_pursuit": "zero_command",
         "mapless_rh_highspeed_hybrid": "zero_command",
         "mapless_rh_highspeed_hybrid_fresh": "zero_command",
         "mapless_rh_continuous_v8": "mapless_rh_continuous_v8",

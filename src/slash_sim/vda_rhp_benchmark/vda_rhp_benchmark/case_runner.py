@@ -86,6 +86,7 @@ REQUIRED_PROVENANCE = frozenset(
     }
 )
 _EXTERNAL_COLLISION_EVENT = "experiment_collision_observed"
+_RECORDER_NODE_FQN = "/_ros2cli_rosbag2"
 _MONITOR_TRUSTED_NON_CONTROL_ROLES = MappingProxyType(
     {
         "/f1tenth_gym_bridge": "simulator",
@@ -93,6 +94,65 @@ _MONITOR_TRUSTED_NON_CONTROL_ROLES = MappingProxyType(
         "/_ros2cli_rosbag2": "infrastructure",
     }
 )
+_PRE_RECORDER_TRUSTED_NON_CONTROL_ROLES = MappingProxyType(
+    {
+        node_name: role
+        for node_name, role in _MONITOR_TRUSTED_NON_CONTROL_ROLES.items()
+        if node_name != _RECORDER_NODE_FQN
+    }
+)
+_SIMULATOR_EVIDENCE_TOPICS = frozenset(
+    {
+        "/scan",
+        "/odom",
+        "/f1tenth_gym/experiment_status",
+        "/vda_benchmark/ground_truth/odom",
+    }
+)
+
+
+def _simulator_evidence_publishers_are_unique(
+    verdict: GraphVerdict,
+    required_topics: Sequence[str],
+) -> bool:
+    required = _SIMULATOR_EVIDENCE_TOPICS.intersection(required_topics)
+    for topic in required:
+        owners = tuple(
+            (node.node_name, node.role)
+            for node in verdict.inspected_nodes
+            if topic in node.publishers
+        )
+        if owners != (("/f1tenth_gym_bridge", "simulator"),):
+            return False
+    return True
+
+
+def _recorder_has_required_subscriptions(
+    verdict: GraphVerdict,
+    required_topics: Sequence[str],
+) -> bool:
+    """Prove the recorder data plane is attached to every required topic."""
+
+    if (
+        not verdict.accepted
+        or dict(verdict.trusted_non_control_roles)
+        != dict(_MONITOR_TRUSTED_NON_CONTROL_ROLES)
+    ):
+        return False
+    recorder = next(
+        (
+            node
+            for node in verdict.inspected_nodes
+            if node.node_name == _RECORDER_NODE_FQN
+            and node.role == "infrastructure"
+        ),
+        None,
+    )
+    return recorder is not None and set(required_topics).issubset(
+        set(recorder.subscriptions)
+    ) and _simulator_evidence_publishers_are_unique(verdict, required_topics)
+
+
 _CONTROLLER_NODE_FQN_BY_PAYLOAD = MappingProxyType(
     {
         (
@@ -127,6 +187,14 @@ _CONTROLLER_NODE_FQN_BY_PAYLOAD = MappingProxyType(
             "spaceracing_2026",
             "bdevan5_ftg_functional",
         ): "/bdevan5_ftg_functional",
+        (
+            "spaceracing_2026",
+            "disparity_extender_functional",
+        ): "/disparity_extender_functional",
+        (
+            "spaceracing_2026",
+            "global_centerline_pure_pursuit",
+        ): "/global_centerline_pure_pursuit",
         (
             "vda_rhp_benchmark",
             "vda_rhp_battle_fast2_baseline",
@@ -403,12 +471,48 @@ def append_monitor_event(events_path: Path, event: str, **details: Any) -> None:
     _append_framed_event(events_path, payload_data)
 
 
+def append_relay_event(events_path: Path, event: str, **details: Any) -> None:
+    """Atomically append one event emitted by the private relay child."""
+
+    payload_data = {
+        "event": str(event),
+        "source": "private_drive_relay",
+        "time_s": float(details.pop("time_s", time.monotonic())),
+    }
+    payload_data.update(details)
+    _append_framed_event(events_path, payload_data)
+
+
 def append_external_collision_event(events_path: Path, time_s: float) -> None:
     """Atomically append the collision marker emitted by the ROS monitor child."""
     append_monitor_event(
         events_path,
         _EXTERNAL_COLLISION_EVENT,
         time_s=float(time_s),
+    )
+
+
+def _ackermann_command_is_finite(message: Any) -> bool:
+    """Match the offline evaluator's five-field finite command contract."""
+
+    try:
+        values = tuple(
+            getattr(message.drive, field)
+            for field in (
+                "steering_angle",
+                "steering_angle_velocity",
+                "speed",
+                "acceleration",
+                "jerk",
+            )
+        )
+    except AttributeError:
+        return False
+    return all(
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+        for value in values
     )
 
 
@@ -441,6 +545,46 @@ class EventCollisionPredicate:
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
             if event.get("event") == _EXTERNAL_COLLISION_EVENT:
+                self._latched = True
+        return self._latched
+
+
+class RunnerArmEventLatch:
+    """Accept only the runner-owned exact arm event from an append-only log."""
+
+    def __init__(self, events_path: Path) -> None:
+        self._events_path = Path(events_path)
+        self._offset = 0
+        self._partial = b""
+        self._latched = False
+
+    def __call__(self) -> bool:
+        if self._latched:
+            return True
+        if not self._events_path.is_file():
+            return False
+        with self._events_path.open("rb") as stream:
+            stream.seek(self._offset)
+            chunk = stream.read()
+            self._offset += len(chunk)
+        frames = self._partial + chunk
+        lines = frames.split(b"\n")
+        self._partial = lines.pop()
+        for line in lines:
+            if not line:
+                continue
+            try:
+                event = json.loads(line.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if (
+                isinstance(event, Mapping)
+                and set(event) == {"event", "time_s"}
+                and event.get("event") == "benchmark_run_arm"
+                and isinstance(event.get("time_s"), (int, float))
+                and not isinstance(event.get("time_s"), bool)
+                and math.isfinite(float(event["time_s"]))
+            ):
                 self._latched = True
         return self._latched
 
@@ -526,6 +670,8 @@ class PrivateDriveRelayIO:
         input_topic: str,
         output_topic: str,
         ready_callback: Callable[[], None],
+        armed_callback: Optional[Callable[[], None]] = None,
+        gated: bool = False,
     ) -> None:
         for name, topic in (
             ("input_topic", input_topic),
@@ -537,6 +683,14 @@ class PrivateDriveRelayIO:
             raise ValueError("relay input and output topics must differ")
         if not callable(ready_callback):
             raise TypeError("ready_callback must be callable")
+        if armed_callback is not None and not callable(armed_callback):
+            raise TypeError("armed_callback must be callable")
+        if not isinstance(gated, bool):
+            raise TypeError("gated must be bool")
+        self._armed_callback = armed_callback or (lambda: None)
+        self._arm_requested = not gated
+        self._armed = not gated
+        self._latest_message: Optional[Any] = None
         self.publisher = node.create_publisher(message_type, output_topic, 10)
         self.subscription = node.create_subscription(
             message_type, input_topic, self.forward, 10
@@ -544,7 +698,31 @@ class PrivateDriveRelayIO:
         ready_callback()
 
     def forward(self, message: Any) -> None:
-        self.publisher.publish(message)
+        self._latest_message = message
+        if not _ackermann_command_is_finite(message):
+            return
+        if self._arm_requested and not self._armed:
+            self._armed = True
+            self._armed_callback()
+        if self._armed:
+            self.publisher.publish(message)
+
+    def request_arm(self) -> bool:
+        """Arm once and immediately forward the newest finite native command."""
+
+        self._arm_requested = True
+        if self._armed:
+            return True
+        if not _ackermann_command_is_finite(self._latest_message):
+            return False
+        self._armed = True
+        self._armed_callback()
+        self.publisher.publish(self._latest_message)
+        return True
+
+    @property
+    def armed(self) -> bool:
+        return self._armed
 
 
 class MonitorEvidence:
@@ -555,6 +733,7 @@ class MonitorEvidence:
         events_path: Path,
         expected_control_roles: Optional[Mapping[str, str]] = None,
         trusted_non_control_roles: Optional[Mapping[str, str]] = None,
+        required_topics: Optional[Sequence[str]] = None,
     ) -> None:
         self._events_path = Path(events_path)
         raw_expected_roles = (
@@ -594,11 +773,27 @@ class MonitorEvidence:
             ):
                 raise ValueError("trusted_non_control_roles is invalid")
             self._trusted_non_control_roles[node_name] = role
+        raw_required_topics = () if required_topics is None else required_topics
+        if (
+            not isinstance(raw_required_topics, (list, tuple))
+            or any(
+                not isinstance(topic, str)
+                or not topic.startswith("/")
+                or topic == "/"
+                for topic in raw_required_topics
+            )
+            or len(set(raw_required_topics)) != len(raw_required_topics)
+        ):
+            raise ValueError("required_topics is invalid")
+        self._required_topics = tuple(raw_required_topics)
         self._offset = 0
         self._partial = b""
         self._status_received = False
+        self._planner_command_received = False
+        self._benchmark_started_at_s: Optional[float] = None
         self._collision_latched = False
         self._relay_ready = False
+        self._recorder_topics_ready = False
         self._relay_guard_evidence: List[RelayGuardEvidence] = []
         self._graph_snapshot_generation = 0
         self._graph_snapshot_safety: List[Tuple[int, bool, bool]] = []
@@ -620,6 +815,12 @@ class MonitorEvidence:
             "forbidden_drive_publisher": True,
         }
         self._graph_verdict = None
+        self._recorder_topics_ready = False
+        # A command acknowledgement is only meaningful for the graph epoch in
+        # which it was observed.  Require a fresh sample after every graph
+        # transition (including malformed/unsafe snapshots) so a recovered
+        # graph cannot resurrect a stale controller command.
+        self._planner_command_received = False
 
     def _consume_graph_snapshot(self, event: Mapping[str, Any]) -> None:
         self._graph_snapshot_generation += 1
@@ -669,14 +870,28 @@ class MonitorEvidence:
             }
             if dict(verdict.expected_control_roles) != expected_for_stage:
                 return
-        if (
-            self._trusted_contract_supplied
-            and dict(verdict.trusted_non_control_roles)
-            != self._trusted_non_control_roles
-        ):
-            return
+        if self._trusted_contract_supplied:
+            observed_trusted_roles = dict(verdict.trusted_non_control_roles)
+            allowed_trusted_roles = (self._trusted_non_control_roles,)
+            if self._trusted_non_control_roles == dict(
+                _MONITOR_TRUSTED_NON_CONTROL_ROLES
+            ):
+                allowed_trusted_roles += (
+                    dict(_PRE_RECORDER_TRUSTED_NON_CONTROL_ROLES),
+                )
+            if observed_trusted_roles not in allowed_trusted_roles:
+                return
         self._graph_availability = dict(availability)
         self._graph_verdict = verdict
+        self._recorder_topics_ready = _recorder_has_required_subscriptions(
+            verdict,
+            self._required_topics,
+        )
+        if (
+            required_counts == {"controller": 1, "relay": 0}
+            and not self._controller_ready()
+        ):
+            self._planner_command_received = False
 
     def _typed_graph_accepted(self) -> bool:
         return (
@@ -698,6 +913,7 @@ class MonitorEvidence:
             and self._graph_availability["odom_publisher"]
             and self._graph_availability["status_publisher"]
             and self._controller_ready()
+            and self._recorder_topics_ready
             and not self._graph_availability["forbidden_drive_publisher"]
         )
 
@@ -744,6 +960,7 @@ class MonitorEvidence:
             and self._graph_availability["odom_publisher"]
             and self._graph_availability["status_publisher"]
             and self._graph_availability["planner_output_publisher"]
+            and self._recorder_topics_ready
             and not self._graph_availability["forbidden_drive_publisher"]
             and revalidated.accepted
         )
@@ -805,6 +1022,74 @@ class MonitorEvidence:
                     self._collision_latched = True
             elif kind == _EXTERNAL_COLLISION_EVENT:
                 self._collision_latched = True
+            elif kind == "planner_command_sample":
+                expected_fields = {
+                    "event",
+                    "source",
+                    "time_s",
+                    "finite",
+                    "status_generation",
+                    "graph_generation",
+                }
+                timing = event.get("time_s")
+                generations = (
+                    event.get("status_generation"),
+                    event.get("graph_generation"),
+                )
+                if (
+                    set(event) == expected_fields
+                    and event.get("source") == "experiment_status_monitor"
+                    and isinstance(timing, (int, float))
+                    and not isinstance(timing, bool)
+                    and math.isfinite(float(timing))
+                    and all(
+                        isinstance(value, int)
+                        and not isinstance(value, bool)
+                        and value > 0
+                        for value in generations
+                    )
+                    and event.get("finite") is True
+                ):
+                    self._planner_command_received = True
+            elif kind == "benchmark_run_started":
+                expected_fields = {
+                    "event",
+                    "source",
+                    "time_s",
+                    "status_generation",
+                    "graph_generation",
+                    "sim_step",
+                    "sim_time_s",
+                    "wall_elapsed_s",
+                }
+                timing = (
+                    event.get("time_s"),
+                    event.get("sim_time_s"),
+                    event.get("wall_elapsed_s"),
+                )
+                generations = (
+                    event.get("status_generation"),
+                    event.get("graph_generation"),
+                )
+                if (
+                    set(event) == expected_fields
+                    and event.get("source") == "experiment_status_monitor"
+                    and event.get("sim_step") == 1
+                    and all(
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and math.isfinite(float(value))
+                        and float(value) >= 0.0
+                        for value in timing
+                    )
+                    and all(
+                        isinstance(value, int)
+                        and not isinstance(value, bool)
+                        and value > 0
+                        for value in generations
+                    )
+                ):
+                    self._benchmark_started_at_s = float(event["time_s"])
             elif kind == "experiment_graph_snapshot":
                 self._consume_graph_snapshot(event)
                 self._graph_snapshot_safety.append(
@@ -879,11 +1164,15 @@ class MonitorEvidence:
 
     def controller_ready(self) -> bool:
         self._refresh()
-        return self._controller_ready()
+        return self._controller_ready() and self._planner_command_received
 
     def graph_safe(self) -> bool:
         self._refresh()
         return self._graph_safe()
+
+    def recorder_ready(self) -> bool:
+        self._refresh()
+        return self._recorder_topics_ready
 
     def graph_snapshot_generation(self) -> int:
         self._refresh()
@@ -936,6 +1225,10 @@ class MonitorEvidence:
         self._refresh()
         return self._relay_ready
 
+    def benchmark_started_at_s(self) -> Optional[float]:
+        self._refresh()
+        return self._benchmark_started_at_s
+
 
 class ProductionStartupProbe:
     """Map each lifecycle role to observable runtime evidence."""
@@ -952,11 +1245,12 @@ class ProductionStartupProbe:
             return self._evidence.status_received()
         if spec.role == "infrastructure" and spec.name == "recorder":
             recording = Path(case_directory) / "bag/recording"
-            return any(
+            storage_ready = any(
                 path.is_file()
                 for pattern in ("metadata.yaml", "*.db3", "*.mcap")
                 for path in recording.glob(pattern)
             )
+            return storage_ready and self._evidence.recorder_ready()
         if spec.role == "relay":
             return self._evidence.relay_ready()
         return False
@@ -1330,6 +1624,7 @@ class CaseRunner:
         bound_vehicle_contract: Optional[BoundVehicleContract] = None,
         expected_runtime_config_sha256: Optional[Mapping[str, str]] = None,
         evidence_finalizer: Optional[Callable[[Any], Any]] = None,
+        benchmark_start_time: Optional[Callable[[], Optional[float]]] = None,
     ) -> None:
         if not isinstance(sample_period_s, (int, float)) or isinstance(
             sample_period_s, bool
@@ -1401,6 +1696,16 @@ class CaseRunner:
         if evidence_finalizer is not None and not callable(evidence_finalizer):
             raise TypeError("evidence_finalizer must be callable")
         self._evidence_finalizer = evidence_finalizer
+        if benchmark_start_time is not None and not callable(benchmark_start_time):
+            raise TypeError("benchmark_start_time must be callable")
+        self._benchmark_start_time = benchmark_start_time
+        if (
+            self.manifest.extra.get("benchmark_hold_until_command") is True
+            and self._benchmark_start_time is None
+        ):
+            raise ValueError(
+                "held benchmark requires a typed benchmark start callback"
+            )
         self._cleanup_proof: Optional[Any] = None
         self._cleanup_started_persisted = False
         self._recorder_sigint_sent = False
@@ -1635,6 +1940,11 @@ class CaseRunner:
         if self._relay_spec is not None:
             self._environments[self._relay_spec.name]["VDA_RHP_EVENTS_PATH"] = str(
                 target / "events.jsonl"
+            )
+            self._environments[self._relay_spec.name]["VDA_RHP_GATED_RELAY"] = (
+                "1"
+                if self.manifest.extra.get("benchmark_hold_until_command") is True
+                else "0"
             )
         self._environment_evidence = {
             name: safe_environment_evidence(environment)
@@ -2037,36 +2347,64 @@ class CaseRunner:
                 raise TimeoutError("relay readiness timed out")
             self._sleeper(min(self._sample_period_s, remaining))
 
-    def _wait_for_startup(self, owned_processes: Sequence[_OwnedProcess]) -> None:
+    def _wait_for_startup(
+        self,
+        owned_processes: Sequence[_OwnedProcess],
+        *,
+        observe_collision: bool = True,
+        startup_timeout_floor_s: Optional[float] = None,
+    ) -> None:
         if self.case_directory is None or self._startup_probe is None:
             raise RuntimeError("startup probing is not configured")
+        if type(observe_collision) is not bool:
+            raise TypeError("observe_collision must be bool")
+        if startup_timeout_floor_s is not None and (
+            not isinstance(startup_timeout_floor_s, (int, float))
+            or isinstance(startup_timeout_floor_s, bool)
+            or not math.isfinite(float(startup_timeout_floor_s))
+            or float(startup_timeout_floor_s) <= 0.0
+        ):
+            raise ValueError(
+                "startup_timeout_floor_s must be finite and positive"
+            )
         pending = list(owned_processes)
+
+        def effective_timeout(owned: _OwnedProcess) -> float:
+            return max(
+                float(owned.spec.startup_timeout_s),
+                0.0
+                if startup_timeout_floor_s is None
+                else float(startup_timeout_floor_s),
+            )
 
         def timeout(owned: _OwnedProcess) -> None:
             self._append_event(
                 "process_startup_timeout",
                 process=owned.spec.name,
-                timeout_s=owned.spec.startup_timeout_s,
+                timeout_s=effective_timeout(owned),
+                declared_timeout_s=owned.spec.startup_timeout_s,
             )
             raise TimeoutError(
                 "{} startup timed out after {} seconds".format(
-                    owned.spec.name, owned.spec.startup_timeout_s
+                    owned.spec.name, effective_timeout(owned)
                 )
             )
 
         while pending:
             self._check_required_processes()
-            self._observe_collision()
+            if observe_collision:
+                self._observe_collision()
             now = float(self._clock())
             for owned in list(pending):
                 deadline = (
-                    owned.record["started_at_s"] + owned.spec.startup_timeout_s
+                    owned.record["started_at_s"] + effective_timeout(owned)
                 )
                 if now + 1.0e-9 >= deadline:
                     timeout(owned)
                 ready = self._startup_probe(owned.spec, self.case_directory)
                 self._check_required_processes()
-                self._observe_collision()
+                if observe_collision:
+                    self._observe_collision()
                 now = float(self._clock())
                 if now + 1.0e-9 >= deadline:
                     timeout(owned)
@@ -2077,7 +2415,7 @@ class CaseRunner:
             if pending:
                 next_deadline = min(
                     owned.record["started_at_s"]
-                    + owned.spec.startup_timeout_s
+                    + effective_timeout(owned)
                     for owned in pending
                 )
                 delay = max(0.0, next_deadline - self._clock())
@@ -2133,6 +2471,50 @@ class CaseRunner:
             remaining = deadline - self._clock()
             if remaining <= 0.0:
                 timeout()
+            self._sleeper(min(self._sample_period_s, remaining))
+
+    def _wait_for_benchmark_start(
+        self,
+        timeout_s: float,
+        runtime_graph_baseline: Optional[int],
+    ) -> float:
+        """Wait for the monitor's exact step-zero to step-one ACK."""
+
+        if self._benchmark_start_time is None:
+            raise RuntimeError("benchmark start callback is not configured")
+        if (
+            not isinstance(timeout_s, (int, float))
+            or isinstance(timeout_s, bool)
+            or not math.isfinite(float(timeout_s))
+            or float(timeout_s) <= 0.0
+        ):
+            raise ValueError("benchmark start timeout must be finite and positive")
+        deadline = float(self._clock()) + float(timeout_s)
+        while True:
+            self._check_required_processes()
+            self._observe_collision()
+            self._check_runtime_graph(runtime_graph_baseline)
+            started_at = self._benchmark_start_time()
+            now = float(self._clock())
+            if started_at is not None:
+                if (
+                    not isinstance(started_at, (int, float))
+                    or isinstance(started_at, bool)
+                    or not math.isfinite(float(started_at))
+                    or float(started_at) > now + 1.0e-6
+                ):
+                    raise RuntimeError("benchmark start ACK has an invalid time")
+                self._append_event(
+                    "benchmark_run_start_acknowledged",
+                    benchmark_started_at_s=float(started_at),
+                )
+                return float(started_at)
+            remaining = deadline - now
+            if remaining <= 0.0:
+                self._append_event(
+                    "benchmark_run_start_timeout", timeout_s=float(timeout_s)
+                )
+                raise TimeoutError("benchmark run start timed out")
             self._sleeper(min(self._sample_period_s, remaining))
 
     def _begin_runtime_graph_guard(self) -> Optional[int]:
@@ -2329,14 +2711,58 @@ class CaseRunner:
         evidence_failure: Optional[str] = None
         primary_error: Optional[RequiredProcessExited] = None
         try:
-            startup_processes = []
-            for spec in self._base_process_specs:
-                startup_processes.append(self._spawn(spec))
-            if self._monitor_spec is not None:
-                startup_processes.append(self._spawn(self._monitor_spec))
-            if self._recorder_spec is not None:
-                startup_processes.append(self._spawn(self._recorder_spec))
-            self._wait_for_startup(startup_processes)
+            held_benchmark = (
+                self.manifest.extra.get("benchmark_hold_until_command") is True
+            )
+            if held_benchmark:
+                simulators = tuple(
+                    spec
+                    for spec in self._base_process_specs
+                    if spec.role == "simulator"
+                )
+                controllers = tuple(
+                    spec
+                    for spec in self._base_process_specs
+                    if spec.role == "controller"
+                )
+                if len(simulators) != 1 or len(controllers) != 1:
+                    raise RuntimeError(
+                        "held benchmark requires one simulator and controller"
+                    )
+                simulator = self._spawn(simulators[0])
+                monitor = (
+                    None
+                    if self._monitor_spec is None
+                    else self._spawn(self._monitor_spec)
+                )
+                simulator_stage = tuple(
+                    owned for owned in (simulator, monitor) if owned is not None
+                )
+                self._wait_for_startup(
+                    simulator_stage,
+                    observe_collision=False,
+                    startup_timeout_floor_s=simulators[0].startup_timeout_s,
+                )
+                controller = self._spawn(controllers[0])
+                self._wait_for_startup(
+                    (controller,), observe_collision=False
+                )
+                if self._recorder_spec is not None:
+                    recorder = self._spawn(self._recorder_spec)
+                    self._wait_for_startup(
+                        (recorder,), observe_collision=False
+                    )
+            else:
+                startup_processes = [
+                    self._spawn(spec) for spec in self._base_process_specs
+                ]
+                if self._monitor_spec is not None:
+                    startup_processes.append(self._spawn(self._monitor_spec))
+                if self._recorder_spec is not None:
+                    startup_processes.append(self._spawn(self._recorder_spec))
+                self._wait_for_startup(startup_processes)
+            self._observe_collision()
+            runtime_graph_baseline: Optional[int] = None
             if self.manifest.relay_enabled:
                 self._wait_for_relay_guard()
                 if self._post_relay_graph_baseline is None:
@@ -2359,10 +2785,23 @@ class CaseRunner:
                 relay = self._spawn(self._relay_spec)
                 self._wait_for_startup((relay,))
                 self._wait_for_post_relay_graph(relay, graph_baseline)
+                if held_benchmark:
+                    runtime_graph_baseline = self._begin_runtime_graph_guard()
+                    self._append_event("benchmark_run_arm")
+                    started_at = self._wait_for_benchmark_start(
+                        relay.spec.startup_timeout_s,
+                        runtime_graph_baseline,
+                    )
+                else:
+                    started_at = float(self._clock())
+            else:
+                started_at = float(self._clock())
 
-            runtime_graph_baseline = self._begin_runtime_graph_guard()
-            self._append_event("case_running")
-            started_at = self._clock()
+            if runtime_graph_baseline is None:
+                runtime_graph_baseline = self._begin_runtime_graph_guard()
+            self._append_event(
+                "case_running", benchmark_started_at_s=float(started_at)
+            )
             deadline = started_at + self.manifest.duration_s
             while deadline - self._clock() > 1.0e-9:
                 self._check_required_processes()
@@ -2898,6 +3337,7 @@ def build_production_runner(
         "bound_vehicle_contract",
         "expected_runtime_config_sha256",
         "evidence_finalizer",
+        "benchmark_start_time",
     }
     attempted = protected.intersection(case_runner_options)
     if attempted:
@@ -2972,6 +3412,7 @@ def build_production_runner(
         events_path,
         expected_control_roles=_expected_control_roles(manifest),
         trusted_non_control_roles=_MONITOR_TRUSTED_NON_CONTROL_ROLES,
+        required_topics=manifest.topics,
     )
     from .offline_evaluator import finalize_case_evidence
 
@@ -2995,6 +3436,7 @@ def build_production_runner(
         bound_vehicle_contract=bound_vehicle_contract,
         expected_runtime_config_sha256=expected_runtime_config_sha256,
         evidence_finalizer=finalize_case_evidence,
+        benchmark_start_time=evidence.benchmark_started_at_s,
         **case_runner_options
     )
 
@@ -3104,6 +3546,10 @@ def _validate_production_manifest(
         "publish_markers": False,
         "publish_map": False,
     }
+    if "benchmark_hold_until_command" in manifest.extra:
+        expected_flags["benchmark_hold_until_command"] = bool(
+            manifest.extra["benchmark_hold_until_command"]
+        )
     for name, expected in expected_flags.items():
         if manifest.extra[name] is not expected:
             raise ValueError(
@@ -3199,6 +3645,10 @@ def _validate_production_manifest(
         "publish_map": "false",
         "use_sim_time": "false",
     }
+    if "benchmark_hold_until_command" in manifest.extra:
+        expected_simulator["benchmark_hold_until_command"] = str(
+            bool(manifest.extra["benchmark_hold_until_command"])
+        ).lower()
     for name, expected in expected_simulator.items():
         if simulator_parameters.get(name, "").lower() != expected.lower():
             raise ValueError(
@@ -3245,6 +3695,8 @@ def _validate_production_manifest(
             ("spaceracing_2026", "mapless_rh_sn_lptg_async_shadow"),
             ("spaceracing_2026", "mapless_rh_sn_lptg_async_active"),
             ("spaceracing_2026", "bdevan5_ftg_functional"),
+            ("spaceracing_2026", "disparity_extender_functional"),
+            ("spaceracing_2026", "global_centerline_pure_pursuit"),
             ("vda_rhp_benchmark", "vda_rhp_battle_fast2_baseline"),
         }
         else "output_topic"
@@ -3354,6 +3806,7 @@ def _monitor_main(argv: Sequence[str]) -> int:
     }
 
     import rclpy
+    from ackermann_msgs.msg import AckermannDriveStamped
     from rclpy.node import Node
     from vda_rhp_msgs.msg import ExperimentStatus
 
@@ -3372,9 +3825,42 @@ def _monitor_main(argv: Sequence[str]) -> int:
                 self._status_callback,
                 10,
             )
+            self._planner_command_received = False
+            self._planner_command_sampled = False
+            self._controller_graph_accepted = False
+            self._post_relay_graph_accepted = False
+            self._prestart_status_seen = False
+            self._benchmark_started = False
+            self._benchmark_start_rejected = False
+            self._planner_subscription = self.create_subscription(
+                AckermannDriveStamped,
+                arguments.planner_topic,
+                self._planner_callback,
+                10,
+            )
             self._graph_timer = self.create_timer(0.1, self._sample_graph)
 
+        def _planner_callback(self, message: Any) -> None:
+            if (
+                self._planner_command_sampled
+                or self._status_generation <= 0
+                or self._graph_generation <= 0
+                or not self._controller_graph_accepted
+            ):
+                return
+            finite = _ackermann_command_is_finite(message)
+            append_monitor_event(
+                self._events_path,
+                "planner_command_sample",
+                finite=finite,
+                status_generation=self._status_generation,
+                graph_generation=self._graph_generation,
+            )
+            self._planner_command_received = finite
+            self._planner_command_sampled = True
+
         def _status_callback(self, message: Any) -> None:
+            sim_step = int(message.sim_step)
             transition = self._status_transitions.observe(
                 bool(message.collision),
                 int(message.collision_count),
@@ -3391,6 +3877,45 @@ def _monitor_main(argv: Sequence[str]) -> int:
                     "experiment_status_sample",
                     **transition
                 )
+            if sim_step == 0 and not self._benchmark_started:
+                self._prestart_status_seen = True
+            elif sim_step > 0 and not self._benchmark_started:
+                valid_start = (
+                    self._prestart_status_seen
+                    and sim_step == 1
+                    and self._post_relay_graph_accepted
+                    and math.isclose(
+                        float(message.sim_time_s),
+                        0.02,
+                        rel_tol=0.0,
+                        abs_tol=1.0e-9,
+                    )
+                    and float(message.wall_elapsed_s) >= 0.0
+                )
+                if valid_start:
+                    self._benchmark_started = True
+                    append_monitor_event(
+                        self._events_path,
+                        "benchmark_run_started",
+                        status_generation=self._status_generation,
+                        graph_generation=self._graph_generation,
+                        sim_step=sim_step,
+                        sim_time_s=float(message.sim_time_s),
+                        wall_elapsed_s=float(message.wall_elapsed_s),
+                    )
+                elif not self._benchmark_start_rejected:
+                    self._benchmark_start_rejected = True
+                    append_monitor_event(
+                        self._events_path,
+                        "benchmark_run_start_rejected",
+                        status_generation=self._status_generation,
+                        graph_generation=self._graph_generation,
+                        sim_step=sim_step,
+                        prestart_status_seen=self._prestart_status_seen,
+                        post_relay_graph_accepted=(
+                            self._post_relay_graph_accepted
+                        ),
+                    )
             unsafe = (
                 bool(message.collision)
                 or int(message.collision_count) > 0
@@ -3429,6 +3954,23 @@ def _monitor_main(argv: Sequence[str]) -> int:
                 "controller": 1,
                 "relay": 1 if post_relay else 0,
             }
+            # The recorder is intentionally launched only after the simulator,
+            # controller, monitor graph, and first finite controller command
+            # are ready.  Validate the smaller trusted preflight graph until
+            # the exact rosbag node appears, then require the complete graph.
+            try:
+                graph_nodes = tuple(self.get_node_names_and_namespaces())
+                recorder_visible = any(
+                    name == _RECORDER_NODE_FQN.lstrip("/") and namespace == "/"
+                    for name, namespace in graph_nodes
+                )
+            except Exception:
+                recorder_visible = True
+            trusted_roles = (
+                _MONITOR_TRUSTED_NON_CONTROL_ROLES
+                if recorder_visible
+                else _PRE_RECORDER_TRUSTED_NON_CONTROL_ROLES
+            )
             verdict = inspect_controller_graph(
                 self,
                 planner_topic=arguments.planner_topic,
@@ -3439,9 +3981,38 @@ def _monitor_main(argv: Sequence[str]) -> int:
                     if post_relay
                     else expected_controller_roles
                 ),
-                trusted_non_control_roles=(
-                    _MONITOR_TRUSTED_NON_CONTROL_ROLES
-                ),
+                trusted_non_control_roles=trusted_roles,
+            )
+            recorder_topics_ready = _recorder_has_required_subscriptions(
+                verdict,
+                monitor_manifest.topics,
+            )
+            next_controller_graph_accepted = bool(
+                required_role_counts == {"controller": 1, "relay": 0}
+                and availability["scan_publisher"]
+                and availability["odom_publisher"]
+                and availability["status_publisher"]
+                and availability["planner_output_publisher"]
+                and not availability["forbidden_drive_publisher"]
+                and verdict.accepted
+            )
+            if (
+                self._controller_graph_accepted
+                and not next_controller_graph_accepted
+                and not post_relay
+            ):
+                self._planner_command_received = False
+                self._planner_command_sampled = False
+            self._controller_graph_accepted = next_controller_graph_accepted
+            self._post_relay_graph_accepted = bool(
+                post_relay
+                and recorder_topics_ready
+                and availability["scan_publisher"]
+                and availability["odom_publisher"]
+                and availability["status_publisher"]
+                and availability["planner_output_publisher"]
+                and not availability["forbidden_drive_publisher"]
+                and verdict.accepted
             )
             sample = {
                 "schema_version": 1,
@@ -3467,6 +4038,7 @@ def _monitor_main(argv: Sequence[str]) -> int:
                     and availability["odom_publisher"]
                     and availability["status_publisher"]
                     and availability["planner_output_publisher"]
+                    and recorder_topics_ready
                     and not availability["forbidden_drive_publisher"]
                     and verdict.accepted
                 ),
@@ -3505,6 +4077,10 @@ def _relay_main(argv: Sequence[str]) -> int:
             raise ValueError("{} must be a private absolute topic".format(name))
     if arguments.input_topic == arguments.output_topic:
         raise ValueError("relay input and output topics must differ")
+    gated_value = os.environ.get("VDA_RHP_GATED_RELAY", "0")
+    if gated_value not in {"0", "1"}:
+        raise ValueError("VDA_RHP_GATED_RELAY must equal 0 or 1")
+    gated = gated_value == "1"
 
     import rclpy
     from ackermann_msgs.msg import AckermannDriveStamped
@@ -3513,6 +4089,7 @@ def _relay_main(argv: Sequence[str]) -> int:
     class PrivateDriveRelay(Node):
         def __init__(self) -> None:
             super().__init__("vda_rhp_private_drive_relay")
+            self._arm_event = RunnerArmEventLatch(events_path)
             self._io = PrivateDriveRelayIO(
                 self,
                 message_type=AckermannDriveStamped,
@@ -3521,7 +4098,20 @@ def _relay_main(argv: Sequence[str]) -> int:
                 ready_callback=lambda: append_monitor_event(
                     events_path, "relay_ready"
                 ),
+                armed_callback=lambda: append_relay_event(
+                    events_path, "relay_armed"
+                ),
+                gated=gated,
             )
+            self._arm_timer = (
+                self.create_timer(0.01, self._poll_arm) if gated else None
+            )
+
+        def _poll_arm(self) -> None:
+            if self._io.armed:
+                return
+            if self._arm_event():
+                self._io.request_arm()
 
     rclpy.init(args=ros_arguments)
     node = PrivateDriveRelay()

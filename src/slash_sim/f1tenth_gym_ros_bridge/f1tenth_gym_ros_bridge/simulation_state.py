@@ -16,6 +16,9 @@ from vda_rhp_core.vehicle_contract import (
 
 
 __all__ = (
+    "BenchmarkRunGate",
+    "EpisodeEndWarningLatch",
+    "drive_command_is_finite",
     "ScanContract",
     "ScanView",
     "VehicleContract",
@@ -27,6 +30,80 @@ __all__ = (
     "racing_scan_view",
     "scan_contract_from_environment",
 )
+
+
+class BenchmarkRunGate:
+    """Hold paper-benchmark physics at the reset pose until an armed command."""
+
+    def __init__(self, hold_until_command):
+        if not isinstance(hold_until_command, bool):
+            raise TypeError("hold_until_command must be bool")
+        self.started = not hold_until_command
+
+    def start(self):
+        """Start once and report whether this call opened the run."""
+
+        if self.started:
+            return False
+        self.started = True
+        return True
+
+    def wall_elapsed_s(self, now_s, start_s):
+        """Return zero while held, then a finite non-negative elapsed time."""
+
+        now = float(now_s)
+        start = float(start_s)
+        if not math.isfinite(now) or not math.isfinite(start):
+            raise ValueError("wall clock inputs must be finite")
+        if not self.started:
+            return 0.0
+        return max(0.0, now - start)
+
+
+class EpisodeEndWarningLatch:
+    """Report one warning for each continuous episode-ended interval."""
+
+    def __init__(self):
+        self._reported = False
+
+    def should_report(self, episode_ended):
+        ended = bool(episode_ended)
+        if not ended:
+            self._reported = False
+            return False
+        if self._reported:
+            return False
+        self._reported = True
+        return True
+
+    def reset(self):
+        """Re-arm the latch after an explicit simulator reset."""
+
+        self._reported = False
+
+
+def drive_command_is_finite(drive):
+    """Validate every Ackermann command field used by the evidence contract."""
+
+    try:
+        values = tuple(
+            getattr(drive, name)
+            for name in (
+                "steering_angle",
+                "steering_angle_velocity",
+                "speed",
+                "acceleration",
+                "jerk",
+            )
+        )
+    except AttributeError:
+        return False
+    return all(
+        isinstance(value, Real)
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+        for value in values
+    )
 
 
 def resolve_bridge_vehicle_contract(

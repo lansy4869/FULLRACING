@@ -26,6 +26,7 @@ from vda_rhp_benchmark.case_runner import (
     RequiredProcessExited,
     RunnerTermination,
     _append_framed_event,
+    _ackermann_command_is_finite,
     _load_case_from_cli,
     _monitor_main,
     _relay_main,
@@ -80,6 +81,25 @@ VEHICLE_ROS_ARGUMENTS = [
     "-p",
     "laser_x_offset:=0.12",
 ]
+
+
+def test_startup_command_finite_check_matches_all_five_drive_fields():
+    drive = types.SimpleNamespace(
+        steering_angle=0.1,
+        steering_angle_velocity=0.0,
+        speed=2.0,
+        acceleration=0.0,
+        jerk=0.0,
+    )
+    message = types.SimpleNamespace(drive=drive)
+
+    assert _ackermann_command_is_finite(message) is True
+    for field in vars(drive):
+        invalid = types.SimpleNamespace(**vars(drive))
+        setattr(invalid, field, float("nan"))
+        assert _ackermann_command_is_finite(
+            types.SimpleNamespace(drive=invalid)
+        ) is False
 
 
 def valid_manifest(relay_enabled=False, duration_s=0.3):
@@ -295,6 +315,7 @@ def append_ready_monitor_evidence(events, guard_generations=()):
         real_time_factor=0.5,
     )
     append_safe_graph_snapshot(events)
+    append_planner_command_sample(events)
     for status_generation, graph_generation in guard_generations:
         append_monitor_event(
             events,
@@ -304,6 +325,16 @@ def append_ready_monitor_evidence(events, guard_generations=()):
             ready=True,
             graph_safe=True,
         )
+
+
+def append_planner_command_sample(events, finite=True):
+    append_monitor_event(
+        events,
+        "planner_command_sample",
+        finite=finite,
+        status_generation=1,
+        graph_generation=1,
+    )
 
 
 def safe_graph_verdict_payload():
@@ -324,6 +355,7 @@ def production_graph_verdict(relay_enabled):
                 "/f1tenth_gym/experiment_status",
                 "/odom",
                 "/scan",
+                "/vda_benchmark/ground_truth/odom",
             ],
         },
         "/vda_rhp_zero_command": {
@@ -336,6 +368,7 @@ def production_graph_verdict(relay_enabled):
                 "/f1tenth_gym/experiment_status",
                 "/odom",
                 "/scan",
+                "/vda_benchmark/ground_truth/odom",
             ],
             "publishers": ["/rosout"],
         },
@@ -1492,8 +1525,60 @@ def test_monitor_evidence_parses_a_complete_typed_graph_snapshot(tmp_path):
 
     append_safe_graph_snapshot(events)
 
+    assert evidence.controller_ready() is False
+    append_planner_command_sample(events)
     assert evidence.controller_ready() is True
     assert evidence.graph_safe() is True
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"finite": True},
+        {
+            "finite": True,
+            "status_generation": 0,
+            "graph_generation": 1,
+        },
+        {
+            "finite": True,
+            "status_generation": 1,
+            "graph_generation": 0,
+        },
+        {
+            "finite": False,
+            "status_generation": 1,
+            "graph_generation": 1,
+        },
+    ],
+)
+def test_controller_readiness_rejects_unbound_or_nonfinite_command_event(
+    tmp_path, payload
+):
+    events = tmp_path / "events.jsonl"
+    events.touch()
+    evidence = MonitorEvidence(events)
+    append_safe_graph_snapshot(events)
+    append_monitor_event(events, "planner_command_sample", **payload)
+
+    assert evidence.controller_ready() is False
+
+
+def test_recorder_readiness_requires_every_manifest_topic_subscription(tmp_path):
+    events = tmp_path / "events.jsonl"
+    events.touch()
+    evidence = MonitorEvidence(
+        events,
+        trusted_non_control_roles={
+            "/f1tenth_gym_bridge": "simulator",
+            "/vda_rhp_experiment_status_monitor": "evaluator",
+            "/_ros2cli_rosbag2": "infrastructure",
+        },
+        required_topics=("/scan", "/missing_required_topic"),
+    )
+    append_safe_graph_snapshot(events)
+
+    assert evidence.recorder_ready() is False
 
 
 def test_monitor_evidence_compares_trusted_identities_to_protected_contract(
@@ -1680,6 +1765,35 @@ def test_malformed_new_graph_snapshot_immediately_invalidates_safe_evidence(
     assert evidence.graph_safe() is False
 
 
+def test_invalid_graph_snapshot_clears_sticky_command_ack_before_recovery(
+    tmp_path,
+):
+    events = tmp_path / "events.jsonl"
+    events.touch()
+    evidence = MonitorEvidence(events)
+    append_safe_graph_snapshot(events)
+    append_planner_command_sample(events)
+    assert evidence.controller_ready() is True
+
+    append_monitor_event(
+        events,
+        "experiment_graph_snapshot",
+        schema_version=True,
+    )
+    assert evidence.controller_ready() is False
+
+    append_safe_graph_snapshot(events)
+    assert evidence.controller_ready() is False
+    append_monitor_event(
+        events,
+        "planner_command_sample",
+        finite=True,
+        status_generation=2,
+        graph_generation=3,
+    )
+    assert evidence.controller_ready() is True
+
+
 def test_status_transition_filter_suppresses_repeated_100hz_samples():
     transitions = StatusTransitionFilter()
     first = transitions.observe(False, 0, 0, 1, 0.01, 0.02, 0.5)
@@ -1850,6 +1964,14 @@ def run_fake_monitor(
                 "_ros2cli_rosbag2": [
                     ("/scan", ["sensor_msgs/msg/LaserScan"]),
                     ("/odom", ["nav_msgs/msg/Odometry"]),
+                    (
+                        "/f1tenth_gym/experiment_status",
+                        ["vda_rhp_msgs/msg/ExperimentStatus"],
+                    ),
+                    (
+                        "/vda_benchmark/ground_truth/odom",
+                        ["nav_msgs/msg/Odometry"],
+                    ),
                     (
                         "/drive_vda_shadow",
                         ["ackermann_msgs/msg/AckermannDriveStamped"],
@@ -2200,10 +2322,12 @@ def test_production_startup_probe_uses_role_evidence_and_bag_readiness(tmp_path)
     append_monitor_event(events, "relay_ready")
 
     assert probe(simulator, tmp_path) is True
-    assert probe(controller, tmp_path) is True
+    assert probe(controller, tmp_path) is False
     assert probe(monitor, tmp_path) is True
     assert probe(recorder, tmp_path) is True
     assert probe(relay, tmp_path) is True
+    append_planner_command_sample(events)
+    assert probe(controller, tmp_path) is True
     assert evidence.relay_guard_ready() is True
     assert evidence.graph_safe() is True
 
@@ -2413,6 +2537,7 @@ def test_default_runner_wires_monitor_pid_to_real_collision_event_predicate(tmp_
                 real_time_factor=0.5,
             )
             append_safe_graph_snapshot(target / "events.jsonl")
+            append_planner_command_sample(target / "events.jsonl")
         if kwargs["name"] == "recorder":
             recording = target / "bag/recording"
             recording.mkdir(parents=True)
@@ -3054,10 +3179,123 @@ def test_private_drive_relay_forwards_exact_message_and_announces_ready_last():
         ("subscription", message_type, "/drive_vda_shadow", 10),
         "ready",
     ]
-    message = object()
+    message = types.SimpleNamespace(
+        drive=types.SimpleNamespace(
+            steering_angle=0.1,
+            steering_angle_velocity=0.0,
+            speed=1.0,
+            acceleration=0.0,
+            jerk=0.0,
+        )
+    )
     node.subscription(message)
     assert node.publisher.messages == [message]
     assert relay.publisher is node.publisher
+
+
+def test_gated_private_drive_relay_holds_before_arm_then_forwards_and_rejects_nan():
+    class Publisher:
+        def __init__(self):
+            self.messages = []
+
+        def publish(self, message):
+            self.messages.append(message)
+
+    class Node:
+        def __init__(self):
+            self.publisher = Publisher()
+            self.subscription = None
+
+        def create_publisher(self, unused_type, unused_topic, unused_depth):
+            return self.publisher
+
+        def create_subscription(
+            self, unused_type, unused_topic, callback, unused_depth
+        ):
+            self.subscription = callback
+            return object()
+
+    def message(speed):
+        return types.SimpleNamespace(
+            drive=types.SimpleNamespace(
+                steering_angle=0.1,
+                steering_angle_velocity=0.0,
+                speed=speed,
+                acceleration=0.0,
+                jerk=0.0,
+            )
+        )
+
+    node = Node()
+    armed_events = []
+    relay = PrivateDriveRelayIO(
+        node,
+        message_type=object(),
+        input_topic="/drive_vda_shadow",
+        output_topic="/drive_sim",
+        ready_callback=lambda: None,
+        armed_callback=lambda: armed_events.append("armed"),
+        gated=True,
+    )
+    held = message(1.0)
+    node.subscription(held)
+
+    assert relay.armed is False
+    assert node.publisher.messages == []
+    assert relay.request_arm() is True
+    assert relay.armed is True
+    assert armed_events == ["armed"]
+    assert node.publisher.messages == [held]
+
+    forwarded = message(1.1)
+    node.subscription(forwarded)
+    node.subscription(message(float("nan")))
+    assert node.publisher.messages == [held, forwarded]
+
+
+def test_gated_private_drive_relay_refuses_nonfinite_cache_until_finite_arrives():
+    published = []
+
+    class Node:
+        def create_publisher(self, unused_type, unused_topic, unused_depth):
+            return types.SimpleNamespace(publish=published.append)
+
+        def create_subscription(
+            self, unused_type, unused_topic, callback, unused_depth
+        ):
+            self.forward = callback
+            return object()
+
+    def message(speed):
+        return types.SimpleNamespace(
+            drive=types.SimpleNamespace(
+                steering_angle=0.0,
+                steering_angle_velocity=0.0,
+                speed=speed,
+                acceleration=0.0,
+                jerk=0.0,
+            )
+        )
+
+    node = Node()
+    relay = PrivateDriveRelayIO(
+        node,
+        message_type=object(),
+        input_topic="/drive_vda_shadow",
+        output_topic="/drive_sim",
+        ready_callback=lambda: None,
+        gated=True,
+    )
+    node.forward(message(float("inf")))
+
+    assert relay.request_arm() is False
+    assert relay.armed is False
+    assert published == []
+
+    finite = message(0.5)
+    node.forward(finite)
+    assert relay.armed is True
+    assert published == [finite]
 
 
 def test_production_relay_guard_does_not_reuse_one_latched_evidence_generation(
@@ -3375,6 +3613,11 @@ def test_production_relay_guard_accepts_five_distinct_evidence_generations(
         index for index, event in enumerate(events)
         if event["event"] == "post_relay_graph_baseline"
     )
+    recorder_spawn_index = next(
+        index for index, event in enumerate(events)
+        if event["event"] == "process_spawned"
+        and event["process"] == "recorder"
+    )
     relay_spawn_index = next(
         index for index, event in enumerate(events)
         if event["event"] == "process_spawned"
@@ -3388,6 +3631,7 @@ def test_production_relay_guard_accepts_five_distinct_evidence_generations(
         index for index, event in enumerate(events)
         if event["event"] == "case_running"
     )
+    assert recorder_spawn_index < baseline_index
     assert baseline_index < relay_spawn_index < graph_index < running_index
 
 

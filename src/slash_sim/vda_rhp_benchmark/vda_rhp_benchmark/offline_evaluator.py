@@ -60,6 +60,8 @@ _FOUNDATION_METHODS = frozenset(
     {
         "battle_fast2_download_baseline",
         "bdevan5_ftg_functional",
+        "disparity_extender_functional",
+        "global_centerline_pure_pursuit",
         "mapless_rh_highspeed_hybrid",
         "mapless_rh_highspeed_hybrid_fresh",
         "mapless_rh_continuous_v8",
@@ -111,6 +113,14 @@ _HEADERLESS_RECEIPT_ONLY_TOPICS = frozenset(
         "/mapless_rh/local_time_gain_state",
         "/mapless_rh/sn_lptg_state",
         "/mapless_rh/sn_lptg_handoff_state",
+    }
+)
+_SIMULATOR_FRAME_TOPICS = frozenset(
+    {
+        "/scan",
+        "/odom",
+        "/f1tenth_gym/experiment_status",
+        "/vda_benchmark/ground_truth/odom",
     }
 )
 _RUN_DURATION_COVERAGE_TOLERANCE_S = 1.0
@@ -389,14 +399,34 @@ class FinalizationRequest:
 class StatusSample:
     timestamp_ns: int
     source_stamp_s: float
+    source_stamp_ns: int
+    sim_step: int
     sim_time_s: float
     wall_elapsed_s: float
+    real_time_factor: float
     collision: bool
     collision_count: int
     reset_count: int
     progress_m: float
     lap_count: int
+    rejected_progress_jump_count: int
+    current_lap_time_s: float
     last_lap_time_s: float
+    last_command_source_stamp_ns: int
+    command_transport_age_valid: bool
+    command_transport_age_ms: float
+
+
+@dataclass(frozen=True)
+class ActiveRunWindow:
+    """Status-authorized physical interval inside the hash-bound raw bag."""
+
+    start_ns: int
+    end_ns: int
+    first_status_ns: int
+    causal_command_source_stamp_ns: int
+    prestart_status_count: int
+    leading_planner_path_included: bool
 
 
 @dataclass(frozen=True)
@@ -900,6 +930,44 @@ def _expected_controller_mode(manifest, method):
         ):
             raise EvidenceFinalizationError(
                 "BDEvan5 FTG manifest controller payload is invalid"
+            )
+        return None
+    paper_baseline_payloads = {
+        "disparity_extender_functional": (
+            "run",
+            "spaceracing_2026",
+            "disparity_extender_functional",
+        ),
+        "global_centerline_pure_pursuit": (
+            "run",
+            "spaceracing_2026",
+            "global_centerline_pure_pursuit",
+        ),
+    }
+    if method in paper_baseline_payloads:
+        processes = manifest.get("processes")
+        if not isinstance(processes, list):
+            raise EvidenceFinalizationError(
+                "paper baseline manifest must contain controller processes"
+            )
+        controllers = [
+            process
+            for process in processes
+            if isinstance(process, Mapping)
+            and process.get("role") == "controller"
+        ]
+        if len(controllers) != 1:
+            raise EvidenceFinalizationError(
+                "paper baseline manifest must contain exactly one controller role"
+            )
+        argv = controllers[0].get("argv")
+        if (
+            not isinstance(argv, list)
+            or not all(isinstance(item, str) for item in argv)
+            or tuple(argv[1:4]) != paper_baseline_payloads[method]
+        ):
+            raise EvidenceFinalizationError(
+                "paper baseline manifest controller payload is invalid"
             )
         return None
     if method in {
@@ -1478,6 +1546,28 @@ def _select_graph(events, cleanup_index, request):
         raise EvidenceFinalizationError(
             "last pre-cleanup graph is not authorized by the external identity contract"
         )
+    simulator_topics = (
+        {
+            "/scan",
+            "/odom",
+            "/f1tenth_gym/experiment_status",
+            "/vda_benchmark/ground_truth/odom",
+        }.intersection(dict(request.required_topics))
+        if request.relay_enabled
+        else set()
+    )
+    for topic in simulator_topics:
+        owners = tuple(
+            (node.node_name, node.role)
+            for node in graph.inspected_nodes
+            if topic in node.publishers
+        )
+        if owners != (("/f1tenth_gym_bridge", "simulator"),):
+            raise EvidenceFinalizationError(
+                "simulator evidence topic {} lacks a unique bridge publisher".format(
+                    topic
+                )
+            )
     canonical_event = json.dumps(
         event, allow_nan=False, separators=(",", ":"), sort_keys=True
     ).encode("utf-8")
@@ -1486,6 +1576,127 @@ def _select_graph(events, cleanup_index, request):
         "time_s": float(event["time_s"]),
         "sha256": hashlib.sha256(canonical_event).hexdigest(),
     }
+
+
+def _validate_held_benchmark_events(events, cleanup_index):
+    """Bind the runner arm, relay ACK, bridge step ACK, and timing origin."""
+
+    expected = {
+        "benchmark_run_arm": {"event", "time_s"},
+        "relay_armed": {"event", "source", "time_s"},
+        "benchmark_run_started": {
+            "event",
+            "source",
+            "time_s",
+            "status_generation",
+            "graph_generation",
+            "sim_step",
+            "sim_time_s",
+            "wall_elapsed_s",
+        },
+        "benchmark_run_start_acknowledged": {
+            "event",
+            "time_s",
+            "benchmark_started_at_s",
+        },
+        "case_running": {
+            "event",
+            "time_s",
+            "benchmark_started_at_s",
+        },
+    }
+    selected = {}
+    for name, fields in expected.items():
+        matches = [
+            (index, event)
+            for index, event in enumerate(events[:cleanup_index])
+            if event.get("event") == name
+        ]
+        if len(matches) != 1 or set(matches[0][1]) != fields:
+            raise EvidenceFinalizationError(
+                "held benchmark event {} is missing or malformed".format(name)
+            )
+        selected[name] = matches[0]
+    order = tuple(selected[name][0] for name in expected)
+    if tuple(sorted(order)) != order:
+        raise EvidenceFinalizationError(
+            "held benchmark arm and start events are out of order"
+        )
+    ordered_events = tuple(selected[name][1] for name in expected)
+    event_times = tuple(event.get("time_s") for event in ordered_events)
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+        or float(value) < 0.0
+        for value in event_times
+    ) or any(
+        float(current) <= float(previous)
+        for previous, current in zip(event_times, event_times[1:])
+    ):
+        raise EvidenceFinalizationError(
+            "held benchmark event clocks are invalid or out of order"
+        )
+    if (
+        cleanup_index >= len(events)
+        or float(event_times[-1]) >= float(events[cleanup_index]["time_s"])
+    ):
+        raise EvidenceFinalizationError(
+            "held benchmark start events must precede cleanup"
+        )
+    relay = selected["relay_armed"][1]
+    started = selected["benchmark_run_started"][1]
+    acknowledged = selected["benchmark_run_start_acknowledged"][1]
+    running = selected["case_running"][1]
+    generations = (
+        started.get("status_generation"),
+        started.get("graph_generation"),
+    )
+    started_sim_time_s = started.get("sim_time_s")
+    started_wall_elapsed_s = started.get("wall_elapsed_s")
+    acknowledged_start_s = acknowledged.get("benchmark_started_at_s")
+    running_start_s = running.get("benchmark_started_at_s")
+    numeric_start_fields = (
+        started_sim_time_s,
+        started_wall_elapsed_s,
+        acknowledged_start_s,
+        running_start_s,
+    )
+    if (
+        relay.get("source") != "private_drive_relay"
+        or started.get("source") != "experiment_status_monitor"
+        or type(started.get("sim_step")) is not int
+        or started["sim_step"] != 1
+        or any(type(value) is not int or value <= 0 for value in generations)
+        or any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            for value in numeric_start_fields
+        )
+        or not 0.0 <= float(started_wall_elapsed_s) <= 1.0
+        or not math.isclose(
+            float(started_sim_time_s),
+            0.02,
+            rel_tol=0.0,
+            abs_tol=1.0e-9,
+        )
+        or not math.isclose(
+            float(acknowledged_start_s),
+            float(started["time_s"]),
+            rel_tol=0.0,
+            abs_tol=1.0e-9,
+        )
+        or not math.isclose(
+            float(running_start_s),
+            float(started["time_s"]),
+            rel_tol=0.0,
+            abs_tol=1.0e-9,
+        )
+    ):
+        raise EvidenceFinalizationError(
+            "held benchmark start event identities disagree"
+        )
 
 
 def _validate_bag_directory(case_directory):
@@ -1766,14 +1977,218 @@ def _deserialize_by_topic(bag):
     return grouped
 
 
-def _validate_native_topic_coverage(grouped):
+def _select_active_run_window(grouped, duration_s, outcome):
+    """Select a fixed window from the trusted bridge's exact step 0 -> 1."""
+
+    status_topic = "/f1tenth_gym/experiment_status"
+    command_topic = "/drive_vda_shadow"
+    status_records = grouped.get(status_topic, ())
+    if len(status_records) < 2:
+        raise EvidenceFinalizationError(
+            "active run window requires at least two status samples"
+        )
+    parsed_status = _extract_status(status_records)
+    active_index = next(
+        (index for index, sample in enumerate(parsed_status) if sample.sim_step > 0),
+        None,
+    )
+    if active_index is None or active_index == 0:
+        raise EvidenceFinalizationError(
+            "active run window requires recorded prestart status"
+        )
+    prestart = parsed_status[:active_index]
+    if any(
+        sample.sim_step != 0
+        or sample.sim_time_s != 0.0
+        or sample.wall_elapsed_s != 0.0
+        or sample.real_time_factor != 0.0
+        or sample.collision
+        or sample.collision_count != 0
+        or sample.reset_count != 0
+        or sample.progress_m != 0.0
+        or sample.lap_count != 0
+        or sample.rejected_progress_jump_count != 0
+        or sample.current_lap_time_s != 0.0
+        or sample.last_lap_time_s != 0.0
+        or sample.last_command_source_stamp_ns != 0
+        or sample.command_transport_age_valid
+        or sample.command_transport_age_ms != 0.0
+        for sample in prestart
+    ):
+        raise EvidenceFinalizationError(
+            "prestart status does not prove a frozen reset state"
+        )
+    first_active = parsed_status[active_index]
+    if (
+        first_active.sim_step != 1
+        or not math.isclose(
+            first_active.sim_time_s, 0.02, rel_tol=0.0, abs_tol=1.0e-9
+        )
+        or first_active.wall_elapsed_s < 0.0
+        or first_active.wall_elapsed_s > 1.0
+        or first_active.last_command_source_stamp_ns <= 0
+    ):
+        raise EvidenceFinalizationError(
+            "active run window must begin at the exact first simulator step"
+        )
+    active = parsed_status[active_index:]
+    previous_step = 0
+    previous_sim_time = 0.0
+    previous_wall_elapsed = 0.0
+    for sample in active:
+        if (
+            sample.sim_step < previous_step
+            or sample.sim_time_s < previous_sim_time
+            or sample.wall_elapsed_s < previous_wall_elapsed
+            or not math.isclose(
+                sample.sim_time_s,
+                sample.sim_step * 0.02,
+                rel_tol=0.0,
+                abs_tol=1.0e-8,
+            )
+        ):
+            raise EvidenceFinalizationError(
+                "active status step and time sequence is invalid"
+            )
+        previous_step = sample.sim_step
+        previous_sim_time = sample.sim_time_s
+        previous_wall_elapsed = sample.wall_elapsed_s
+
+    causal_commands = tuple(
+        (timestamp_ns, message)
+        for timestamp_ns, message in grouped.get(command_topic, ())
+        if _header_stamp_ns(message, "causal command")
+        == first_active.last_command_source_stamp_ns
+    )
+    if len(causal_commands) != 1:
+        raise EvidenceFinalizationError(
+            "first simulator step must bind exactly one native command"
+        )
+    command_start_ns = causal_commands[0][0]
+    if abs(first_active.timestamp_ns - command_start_ns) > _NATIVE_TOPIC_MAX_GAP_NS:
+        raise EvidenceFinalizationError(
+            "first simulator step command receipt is stale relative to status"
+        )
+    run_start_ns = min(command_start_ns, first_active.timestamp_ns)
+
+    leading_planner_path = None
+    if "/vda_rhp/committed_trajectory" in grouped:
+        matches = tuple(
+            record
+            for record in grouped["/vda_rhp/committed_trajectory"]
+            if _header_stamp_ns(record[1], "leading committed trajectory")
+            == first_active.last_command_source_stamp_ns
+        )
+        if len(matches) > 1:
+            raise EvidenceFinalizationError(
+                "first simulator step has ambiguous committed trajectory evidence"
+            )
+        if matches and matches[0][0] < run_start_ns:
+            if run_start_ns - matches[0][0] > _NATIVE_TOPIC_MAX_GAP_NS:
+                raise EvidenceFinalizationError(
+                    "first simulator step committed trajectory receipt is stale"
+                )
+            leading_planner_path = matches[0]
+
+    if outcome.status == "completed":
+        terminal = next(
+            (
+                sample
+                for sample in active
+                if sample.wall_elapsed_s + 1.0e-9 >= duration_s
+            ),
+            None,
+        )
+        if terminal is None:
+            raise EvidenceFinalizationError(
+                "completed run has no duration-bound terminal status"
+            )
+        if terminal.wall_elapsed_s > duration_s + 1.0:
+            raise EvidenceFinalizationError(
+                "completed run terminal status exceeds duration tolerance"
+            )
+    elif outcome.status == "collision":
+        terminal = next((sample for sample in active if sample.collision), None)
+        if terminal is None:
+            raise EvidenceFinalizationError(
+                "collision outcome lacks a collision terminal status"
+            )
+    else:
+        terminal = active[-1]
+
+    terminal_active_index = next(
+        index for index, sample in enumerate(active) if sample is terminal
+    )
+    # DDS receipt order is not publisher call order.  Bind every required
+    # bridge-owned simulator topic to the terminal status source stamp and
+    # extend the receipt boundary just far enough to retain that same physical
+    # frame.  This prevents a collision status from cropping a slightly later
+    # scan/odom receipt while still excluding the post-collision plateau.
+    terminal_frame_receipts = []
+    for topic in sorted(_SIMULATOR_FRAME_TOPICS.intersection(grouped)):
+        matches = tuple(
+            timestamp_ns
+            for timestamp_ns, message in grouped[topic]
+            if _header_stamp_ns(message, "{} terminal frame".format(topic))
+            == terminal.source_stamp_ns
+        )
+        if len(matches) != 1:
+            raise EvidenceFinalizationError(
+                "terminal simulator frame for {} is missing or ambiguous".format(
+                    topic
+                )
+            )
+        terminal_frame_receipts.append(matches[0])
+    end_ns = max(terminal_frame_receipts)
+    if end_ns <= run_start_ns:
+        raise EvidenceFinalizationError(
+            "active run window must have positive receipt duration"
+        )
+    selected = {
+        topic: tuple(
+            record
+            for record in records
+            if run_start_ns <= record[0] <= end_ns
+        )
+        for topic, records in grouped.items()
+    }
+    if leading_planner_path is not None:
+        selected["/vda_rhp/committed_trajectory"] = (
+            leading_planner_path,
+        ) + selected["/vda_rhp/committed_trajectory"]
+    selected[status_topic] = tuple(
+        status_records[
+            active_index:active_index + terminal_active_index + 1
+        ]
+    )
+    if any(len(records) < 2 for records in selected.values()):
+        raise EvidenceFinalizationError(
+            "active run window has insufficient required-topic samples"
+        )
+    return selected, ActiveRunWindow(
+        start_ns=run_start_ns,
+        end_ns=end_ns,
+        first_status_ns=first_active.timestamp_ns,
+        causal_command_source_stamp_ns=(
+            first_active.last_command_source_stamp_ns
+        ),
+        prestart_status_count=len(prestart),
+        leading_planner_path_included=leading_planner_path is not None,
+    )
+
+
+def _validate_native_topic_coverage(grouped, run_window=None):
     status_records = grouped.get("/f1tenth_gym/experiment_status", ())
     if len(status_records) < 2:
         raise EvidenceFinalizationError(
             "native topic coverage requires at least two status samples"
         )
-    run_start_ns = status_records[0][0]
-    run_end_ns = status_records[-1][0]
+    run_start_ns = (
+        status_records[0][0] if run_window is None else run_window.start_ns
+    )
+    run_end_ns = (
+        status_records[-1][0] if run_window is None else run_window.end_ns
+    )
     if run_end_ns <= run_start_ns:
         raise EvidenceFinalizationError(
             "native topic coverage requires a positive recorded run span"
@@ -1785,7 +2200,17 @@ def _validate_native_topic_coverage(grouped):
                     topic
                 )
             )
-        timestamps = [record[0] for record in records]
+        timestamps = [
+            record[0]
+            for record in records
+            if run_start_ns <= record[0] <= run_end_ns
+        ]
+        if len(timestamps) < 2:
+            raise EvidenceFinalizationError(
+                "native topic coverage for {} has fewer than two active samples".format(
+                    topic
+                )
+            )
         gaps = [
             current - previous
             for previous, current in zip(timestamps, timestamps[1:])
@@ -1892,25 +2317,50 @@ def _extract_status(records):
     result = []
     for timestamp_ns, message in records:
         source_stamp = _header_stamp(message, "experiment status")
+        source_stamp_ns = _header_stamp_ns(message, "experiment status")
         if type(message.collision) is not bool:
             raise EvidenceFinalizationError("experiment collision must be boolean")
         sim_time = _finite(message.sim_time_s, "sim_time_s")
         wall_elapsed = _finite(message.wall_elapsed_s, "wall_elapsed_s")
         progress = _finite(message.progress_m, "progress_m")
+        current_lap_time = _finite(
+            message.current_lap_time_s, "current_lap_time_s"
+        )
         last_lap_time = _finite(message.last_lap_time_s, "last_lap_time_s")
         real_time_factor = _finite(
             message.real_time_factor, "experiment real_time_factor"
         )
-        if last_lap_time < 0.0:
+        command_transport_age_valid = _boolean_field(
+            message,
+            "command_transport_age_valid",
+            "experiment status",
+        )
+        command_transport_age_ms = _finite(
+            message.command_transport_age_ms,
+            "command_transport_age_ms",
+        )
+        if min(current_lap_time, last_lap_time) < 0.0:
             raise EvidenceFinalizationError(
-                "last_lap_time_s must be non-negative"
+                "lap time fields must be non-negative"
             )
         if min(sim_time, wall_elapsed, progress, real_time_factor) < 0.0:
             raise EvidenceFinalizationError(
                 "experiment time/progress values must be non-negative"
             )
+        if command_transport_age_ms < 0.0 or (
+            not command_transport_age_valid
+            and command_transport_age_ms != 0.0
+        ):
+            raise EvidenceFinalizationError(
+                "command transport age validity/value contract is invalid"
+            )
         collision_count = _nonnegative_int(
             message.collision_count, "collision_count"
+        )
+        sim_step = _nonnegative_int(message.sim_step, "sim_step")
+        last_command_source_stamp_ns = _time_nanoseconds(
+            message.last_command_source_stamp,
+            "experiment last command source stamp",
         )
         if message.collision and collision_count == 0:
             raise EvidenceFinalizationError(
@@ -1920,14 +2370,25 @@ def _extract_status(records):
             StatusSample(
                 timestamp_ns=timestamp_ns,
                 source_stamp_s=source_stamp,
+                source_stamp_ns=source_stamp_ns,
+                sim_step=sim_step,
                 sim_time_s=sim_time,
                 wall_elapsed_s=wall_elapsed,
+                real_time_factor=real_time_factor,
                 collision=message.collision,
                 collision_count=collision_count,
                 reset_count=_nonnegative_int(message.reset_count, "reset_count"),
                 progress_m=progress,
                 lap_count=_nonnegative_int(message.lap_count, "lap_count"),
+                rejected_progress_jump_count=_nonnegative_int(
+                    message.rejected_progress_jump_count,
+                    "rejected_progress_jump_count",
+                ),
+                current_lap_time_s=current_lap_time,
                 last_lap_time_s=last_lap_time,
+                last_command_source_stamp_ns=last_command_source_stamp_ns,
+                command_transport_age_valid=command_transport_age_valid,
+                command_transport_age_ms=command_transport_age_ms,
             )
         )
     if len(result) < 2:
@@ -3086,13 +3547,17 @@ def _validate_completed_run_duration(duration_s, bag, samples):
             "manifest duration requires at least two status samples"
         )
     status_span_s = status[-1].wall_elapsed_s - status[0].wall_elapsed_s
-    bag_span_s = bag.duration_ns / 1.0e9
+    receipt_span_s = (
+        status[-1].timestamp_ns - status[0].timestamp_ns
+    ) / 1.0e9
     if (
         status_span_s + _RUN_DURATION_COVERAGE_TOLERANCE_S < duration_s
-        or bag_span_s + _RUN_DURATION_COVERAGE_TOLERANCE_S < duration_s
+        or receipt_span_s + _RUN_DURATION_COVERAGE_TOLERANCE_S < duration_s
+        or status[-1].wall_elapsed_s > duration_s + 1.0
+        or receipt_span_s > duration_s + 1.0
     ):
         raise EvidenceFinalizationError(
-            "manifest duration_s is not covered by status and bag evidence"
+            "manifest duration_s is not tightly covered by active status evidence"
         )
 
 
@@ -3224,6 +3689,7 @@ def _evidence_context(
     selected_graph,
     manifest_duration_s,
     controller_mode,
+    active_run_window=None,
 ):
     native_counts = {
         name: len(getattr(samples, name))
@@ -3320,6 +3786,11 @@ def _evidence_context(
                 _RUN_DURATION_COVERAGE_TOLERANCE_S
             ),
             "minimum_samples_per_required_topic": 2,
+            "active_run_window": (
+                None
+                if active_run_window is None
+                else asdict(active_run_window)
+            ),
             "terminal_partial_planner_max_lag_s": (
                 _TERMINAL_PARTIAL_PLANNER_MAX_LAG_NS / 1.0e9
             ),
@@ -3819,7 +4290,25 @@ def finalize_case_evidence(request):
         )
         map_evaluator = _load_map(request, bound_payloads)
         grouped = _deserialize_by_topic(bag)
-        _validate_native_topic_coverage(grouped)
+        active_run_window = None
+        try:
+            manifest_document = yaml.safe_load(
+                bound_payloads[
+                    next(
+                        binding.path
+                        for binding in request.prepared_input_bindings
+                        if binding.path.name == "manifest.yaml"
+                    )
+                ].decode("utf-8")
+            )
+        except (KeyError, StopIteration, UnicodeDecodeError, yaml.YAMLError):
+            manifest_document = {}
+        if manifest_document.get("benchmark_hold_until_command") is True:
+            _validate_held_benchmark_events(events, cleanup_index)
+            grouped, active_run_window = _select_active_run_window(
+                grouped, duration_s, request.outcome
+            )
+        _validate_native_topic_coverage(grouped, active_run_window)
         _validate_source_stamp_coverage(grouped, request.required_topics)
         native_samples = _extract_native_samples(
             grouped, request, map_evaluator, controller_mode
@@ -3875,6 +4364,7 @@ def finalize_case_evidence(request):
             selected_graph,
             duration_s,
             controller_mode,
+            active_run_window,
         )
         paths, deferred_verdict = _write_artifacts(
             request,

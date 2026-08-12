@@ -33,6 +33,8 @@ APPROVED_RUN_PAYLOADS = frozenset(
         ("spaceracing_2026", "mapless_rh_sn_lptg_async_shadow"),
         ("spaceracing_2026", "mapless_rh_sn_lptg_async_active"),
         ("spaceracing_2026", "bdevan5_ftg_functional"),
+        ("spaceracing_2026", "disparity_extender_functional"),
+        ("spaceracing_2026", "global_centerline_pure_pursuit"),
         ("vda_rhp_benchmark", "vda_rhp_battle_fast2_baseline"),
         ("vda_rhp_benchmark", "vda_rhp_zero_command"),
         ("vda_rhp_benchmark", "vda_rhp_run_case"),
@@ -72,6 +74,14 @@ CONTROLLER_METHOD_IDENTITIES = {
         "spaceracing_2026",
         "bdevan5_ftg_functional",
     ): "bdevan5_ftg_functional",
+    (
+        "spaceracing_2026",
+        "disparity_extender_functional",
+    ): "disparity_extender_functional",
+    (
+        "spaceracing_2026",
+        "global_centerline_pure_pursuit",
+    ): "global_centerline_pure_pursuit",
     (
         "vda_rhp_benchmark",
         "vda_rhp_battle_fast2_baseline",
@@ -182,7 +192,9 @@ _PROCESS_ENVIRONMENT_KEYS = _NUMERICAL_THREAD_ENVIRONMENT_KEYS | frozenset(
         "VDA_RHP_CASE_SEED",
     }
 )
-_RUNNER_ENVIRONMENT_KEYS = frozenset({"VDA_RHP_EVENTS_PATH"})
+_RUNNER_ENVIRONMENT_KEYS = frozenset(
+    {"VDA_RHP_EVENTS_PATH", "VDA_RHP_GATED_RELAY"}
+)
 _PACKAGE_URI_PATTERN = re.compile(
     r"^package://(?P<package>[A-Za-z0-9][A-Za-z0-9_-]*)/"
     r"(?P<resource>[^/][A-Za-z0-9_./-]*)$"
@@ -537,6 +549,7 @@ def _validate_node_parameters(
     if payload == ("f1tenth_gym_ros_bridge", "f1tenth_gym_bridge"):
         allowed = common | {
             "benchmark_mode",
+            "benchmark_hold_until_command",
             "map_base",
             "centerline_csv",
             "start_index",
@@ -558,6 +571,7 @@ def _validate_node_parameters(
         if unknown:
             raise ValueError("unapproved ROS parameter: {}".format(sorted(unknown)))
         _validated_bool_parameter(parameters, "benchmark_mode", True)
+        _validated_bool_parameter(parameters, "benchmark_hold_until_command")
         _validated_bool_parameter(parameters, "auto_reset_on_collision", False)
         for name in ("publish_path", "publish_markers", "publish_map"):
             _validated_bool_parameter(parameters, name, False)
@@ -636,6 +650,71 @@ def _validate_node_parameters(
                     )
                 )
         _topic(parameters["scan_topic"], "scan_topic parameter")
+        _topic(parameters["drive_topic"], "drive_topic parameter")
+    elif payload == ("spaceracing_2026", "disparity_extender_functional"):
+        expected = {
+            "scan_topic": "/scan",
+            "drive_topic": PLANNER_DRIVE_TOPIC,
+            "expected_beam_count": "1080",
+            "expected_field_of_view_rad": "4.7",
+            "field_of_view_tolerance_rad": "0.001",
+            "forward_half_angle_rad": "1.5707963267948966",
+            "disparity_threshold_m": "0.20",
+            "vehicle_half_width_m": "0.145",
+            "safety_margin_m": "0.10",
+            "maximum_lidar_distance_m": "10.0",
+            "rear_side_safe_distance_m": "0.50",
+            "stop_distance_m": "0.45",
+            "full_speed_distance_m": "3.00",
+            "minimum_progress_speed_mps": "1.20",
+            "maximum_speed_mps": "3.00",
+            "maximum_lateral_acceleration_mps2": "2.20",
+            "wheelbase_m": "0.25",
+            "maximum_steering_rad": "0.4189",
+        }
+        allowed = common | set(expected)
+        unknown = set(parameters) - allowed
+        if unknown:
+            raise ValueError("unapproved ROS parameter: {}".format(sorted(unknown)))
+        for name, value in expected.items():
+            if parameters.get(name) != value:
+                raise ValueError(
+                    "Disparity Extender baseline {} must equal {}".format(
+                        name, value
+                    )
+                )
+        _topic(parameters["scan_topic"], "scan_topic parameter")
+        _topic(parameters["drive_topic"], "drive_topic parameter")
+    elif payload == ("spaceracing_2026", "global_centerline_pure_pursuit"):
+        expected = {
+            "odom_topic": "/odom",
+            "drive_topic": PLANNER_DRIVE_TOPIC,
+            "start_index": "1",
+            "wheelbase_m": "0.25",
+            "lookahead_base_m": "0.75",
+            "lookahead_speed_gain_s": "0.20",
+            "minimum_lookahead_m": "0.70",
+            "maximum_lookahead_m": "1.45",
+            "minimum_speed_mps": "1.20",
+            "maximum_speed_mps": "3.00",
+            "maximum_lateral_acceleration_mps2": "2.20",
+            "maximum_steering_rad": "0.4189",
+        }
+        allowed = common | set(expected) | {"centerline_csv"}
+        unknown = set(parameters) - allowed
+        if unknown:
+            raise ValueError("unapproved ROS parameter: {}".format(sorted(unknown)))
+        for name, value in expected.items():
+            if parameters.get(name) != value:
+                raise ValueError(
+                    "global Pure Pursuit upper bound {} must equal {}".format(
+                        name, value
+                    )
+                )
+        centerline = parameters.get("centerline_csv")
+        if not centerline or not Path(centerline).is_absolute():
+            raise ValueError("global Pure Pursuit centerline must be absolute")
+        _topic(parameters["odom_topic"], "odom_topic parameter")
         _topic(parameters["drive_topic"], "drive_topic parameter")
     elif payload in {
         ("spaceracing_2026", "mapless_rh_highspeed"),
@@ -1317,6 +1396,21 @@ def validate_process_role_payload(role: str, argv: Sequence[str]) -> None:
         (
             "run",
             "spaceracing_2026",
+            "disparity_extender_functional",
+        ),
+        (
+            "run",
+            "spaceracing_2026",
+            "global_centerline_pure_pursuit",
+        ),
+    }:
+        if role != "controller":
+            raise ValueError("paper baseline payload requires controller role")
+        return
+    if command in {
+        (
+            "run",
+            "spaceracing_2026",
             "mapless_rh_highspeed",
         ),
         (
@@ -1803,6 +1897,8 @@ class CaseManifest:
                 ("spaceracing_2026", "mapless_rh_local_time_gain"),
                 ("spaceracing_2026", "mapless_rh_sn_lptg"),
                 ("spaceracing_2026", "bdevan5_ftg_functional"),
+                ("spaceracing_2026", "disparity_extender_functional"),
+                ("spaceracing_2026", "global_centerline_pure_pursuit"),
                 (
                     "vda_rhp_benchmark",
                     "vda_rhp_battle_fast2_baseline",
@@ -1844,6 +1940,24 @@ class CaseManifest:
                         "RHP vehicle_contract_path disagrees with manifest"
                     )
             elif payload == (
+                "spaceracing_2026",
+                "global_centerline_pure_pursuit",
+            ):
+                if parameters["drive_topic"] != planner_topic:
+                    raise ValueError(
+                        "global Pure Pursuit drive_topic disagrees with manifest"
+                    )
+                if parameters["centerline_csv"] != data.get("centerline_csv"):
+                    raise ValueError(
+                        "global Pure Pursuit centerline disagrees with manifest"
+                    )
+                if int(parameters["start_index"]) != int(
+                    data.get("start_index", -1)
+                ):
+                    raise ValueError(
+                        "global Pure Pursuit start_index disagrees with manifest"
+                    )
+            elif payload == (
                 "f1tenth_gym_ros_bridge",
                 "f1tenth_gym_bridge",
             ):
@@ -1852,6 +1966,31 @@ class CaseManifest:
                     raise ValueError(
                         "simulator drive_topic must equal bridge_drive_topic"
                     )
+                hold_in_manifest = "benchmark_hold_until_command" in data
+                hold_in_parameters = "benchmark_hold_until_command" in parameters
+                if hold_in_manifest != hold_in_parameters:
+                    raise ValueError(
+                        "benchmark_hold_until_command must be bound in both "
+                        "the manifest and bridge parameters"
+                    )
+                if hold_in_manifest:
+                    manifest_hold = _boolean(
+                        data["benchmark_hold_until_command"],
+                        "benchmark_hold_until_command",
+                    )
+                    parameter_hold = (
+                        parameters["benchmark_hold_until_command"].lower()
+                        == "true"
+                    )
+                    if manifest_hold != parameter_hold:
+                        raise ValueError(
+                            "bridge benchmark_hold_until_command disagrees "
+                            "with manifest"
+                        )
+                    if parameters.get("timestep") != "0.02":
+                        raise ValueError(
+                            "held benchmark requires explicit timestep:=0.02"
+                        )
             elif process.role == "relay":
                 for option, expected in (
                     ("--input-topic", planner_topic),
@@ -1862,6 +2001,11 @@ class CaseManifest:
                         raise ValueError(
                             "relay {} must match manifest endpoint".format(option)
                         )
+
+        if data.get("benchmark_hold_until_command") is True and not relay_enabled:
+            raise ValueError(
+                "benchmark_hold_until_command requires relay_enabled=true"
+            )
 
         return cls(
             case_id=_component(data["case_id"], "case_id"),

@@ -24,6 +24,8 @@ setup(
     entry_points={
         'console_scripts': [
             'bdevan5_ftg_functional = spaceracing_2026.bdevan5_ftg_node:main',
+            'disparity_extender_functional = spaceracing_2026.disparity_extender_node:main',
+            'global_centerline_pure_pursuit = spaceracing_2026.global_pure_pursuit_node:main',
             'mapless_rh_highspeed = spaceracing_2026.mapless_rh_highspeed_node:main',
             'mapless_rh_highspeed_fresh = spaceracing_2026.mapless_rh_highspeed_fresh_node:main',
             'mapless_rh_continuous = spaceracing_2026.mapless_rh_continuous_node:main',
