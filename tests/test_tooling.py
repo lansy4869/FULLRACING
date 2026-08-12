@@ -86,7 +86,7 @@ def test_full_matrix_is_sequential_complete_and_balanced():
     }
 
 
-def _metrics(lap, collision=0, clearance=0.1):
+def _metrics(lap, collision=0, clearance=0.1, outcome=None):
     return {
         "lap_count": 0 if lap is None else 1,
         "first_lap_time_s": lap,
@@ -95,19 +95,25 @@ def _metrics(lap, collision=0, clearance=0.1):
         "command_finite_violations": 0,
         "minimum_clearance_m": clearance,
         "evidence": {
-            "outcome": {"status": "completed", "reason": "duration_reached"}
+            "outcome": outcome
+            or {"status": "completed", "reason": "duration_reached"}
         },
     }
 
 
 def test_summary_separates_relative_performance_from_absolute_clearance(tmp_path):
-    _, profile = load_matrix("full")
+    matrix, profile = load_matrix("full")
     values = {
         ("mco", "battle"): _metrics(85.4),
         ("mco", "v9"): _metrics(79.58),
         ("aut", "battle"): _metrics(46.14),
         ("aut", "v9"): _metrics(43.30),
-        ("gbr", "battle"): _metrics(None, collision=1),
+        ("gbr", "battle"): _metrics(
+            None,
+            collision=1,
+            clearance=0.0,
+            outcome={"status": "collision", "reason": "collision_observed"},
+        ),
         ("gbr", "v9"): _metrics(90.14),
     }
     rows = [
@@ -120,7 +126,15 @@ def test_summary_separates_relative_performance_from_absolute_clearance(tmp_path
         }
         for (track, variant), metrics in values.items()
     ]
-    report = summarize(tmp_path, "full", profile, rows, "PASS")
+    report = summarize(
+        tmp_path,
+        "full",
+        profile,
+        rows,
+        "PASS",
+        matrix["acceptance"],
+    )
+    assert report["infrastructure_integrity"] == "PASS"
     assert report["performance_reproduction"] == "PASS"
     assert report["absolute_clearance_acceptance"] == "FAIL"
     persisted = yaml.safe_load((tmp_path / "summary.json").read_text())

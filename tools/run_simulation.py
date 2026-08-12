@@ -95,6 +95,22 @@ def load_matrix(profile: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         for variant in ("battle", "v9")
     }:
         raise CampaignError("full profile must cover the complete 3 x 2 matrix")
+    expected_gbr_collision = {
+        "runner_exit_code": 1,
+        "outcome": {"status": "collision", "reason": "collision_observed"},
+        "lap_count": 0,
+        "first_lap_time_s": None,
+        "collision_count": 1,
+        "reset_count": 0,
+        "command_finite_violations": 0,
+    }
+    acceptance = value.get("acceptance")
+    if (
+        not isinstance(acceptance, dict)
+        or acceptance.get("gbr_battle_collision_baseline")
+        != expected_gbr_collision
+    ):
+        raise CampaignError("GBR Battle collision evidence contract is invalid")
     return value, selected
 
 
@@ -334,12 +350,70 @@ def finite_number(value: Any) -> bool:
     )
 
 
+def valid_gbr_battle_collision(
+    row: Mapping[str, Any],
+    acceptance: Mapping[str, Any],
+) -> bool:
+    metrics = row.get("metrics")
+    if not isinstance(metrics, Mapping):
+        return False
+    evidence = metrics.get("evidence")
+    outcome = evidence.get("outcome") if isinstance(evidence, Mapping) else None
+    runner_exit_code = row.get("runner_exit_code")
+    integer_fields = (
+        runner_exit_code,
+        metrics.get("lap_count"),
+        metrics.get("collision_count"),
+        metrics.get("reset_count"),
+        metrics.get("command_finite_violations"),
+    )
+    if not all(
+        isinstance(value, int) and not isinstance(value, bool)
+        for value in integer_fields
+    ):
+        return False
+    observed = {
+        "runner_exit_code": runner_exit_code,
+        "outcome": outcome,
+        "lap_count": metrics.get("lap_count"),
+        "first_lap_time_s": metrics.get("first_lap_time_s"),
+        "collision_count": metrics.get("collision_count"),
+        "reset_count": metrics.get("reset_count"),
+        "command_finite_violations": metrics.get(
+            "command_finite_violations"
+        ),
+    }
+    return observed == acceptance.get("gbr_battle_collision_baseline")
+
+
+def valid_primary_outcome(
+    track: str,
+    variant: str,
+    row: Mapping[str, Any],
+    acceptance: Mapping[str, Any],
+) -> bool:
+    """Separate a valid measured race result from an infrastructure failure."""
+    metrics = row.get("metrics")
+    if not isinstance(metrics, Mapping):
+        return False
+    evidence = metrics.get("evidence")
+    outcome = evidence.get("outcome") if isinstance(evidence, Mapping) else None
+    if outcome == {"status": "completed", "reason": "duration_reached"}:
+        return True
+    return (
+        track == "gbr"
+        and variant == "battle"
+        and valid_gbr_battle_collision(row, acceptance)
+    )
+
+
 def summarize(
     root: Path,
     profile: str,
     selected: Mapping[str, Any],
     rows: Iterable[Mapping[str, Any]],
     apex_audit: str,
+    acceptance: Mapping[str, Any],
 ) -> Dict[str, Any]:
     indexed = {(str(row["track"]), str(row["variant"])): row for row in rows}
     cell_summaries = []
@@ -368,7 +442,7 @@ def summarize(
             absolute_clearance = False
         if row["runner_exit_code"] not in (0, 1):
             infrastructure = False
-        if not isinstance(outcome, dict) or outcome.get("status") != "completed" or outcome.get("reason") != "duration_reached":
+        if not valid_primary_outcome(key[0], key[1], row, acceptance):
             infrastructure = False
 
     candidate_safe = True
@@ -420,7 +494,8 @@ def summarize(
                 }
             )
         if ("gbr", "v9") in indexed:
-            battle = indexed.get(("gbr", "battle"), {}).get("metrics", {})
+            battle_row = indexed.get(("gbr", "battle"), {})
+            battle = battle_row.get("metrics", {})
             v9 = indexed[("gbr", "v9")]["metrics"]
             v9_lap = (
                 v9.get("evidence", {}).get("outcome")
@@ -429,13 +504,23 @@ def summarize(
                 v9.get("lap_count", 0) >= 1
                 and finite_number(v9.get("first_lap_time_s"))
             )
-            battle_lap = (
+            battle_completed_lap = (
+                battle.get("evidence", {}).get("outcome")
+                == {"status": "completed", "reason": "duration_reached"}
+                and
                 battle.get("lap_count", 0) >= 1
                 and finite_number(battle.get("first_lap_time_s"))
+                and battle.get("collision_count") == 0
+                and battle.get("reset_count") == 0
+                and battle.get("command_finite_violations") == 0
             )
             dominance = v9_lap and (
-                not battle_lap
-                or float(v9["first_lap_time_s"]) < float(battle["first_lap_time_s"])
+                valid_gbr_battle_collision(battle_row, acceptance)
+                or (
+                    battle_completed_lap
+                    and float(v9["first_lap_time_s"])
+                    < float(battle["first_lap_time_s"])
+                )
             )
             performance_checks.append(
                 {"name": "gbr_v9_completion_or_speed_dominance", "passed": dominance}
@@ -513,7 +598,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
 
-    _matrix, selected = load_matrix(args.profile)
+    matrix, selected = load_matrix(args.profile)
     subprocess.run(("bash", str(VERIFY_OVERLAY)), cwd=str(ROOT), check=True)
     root = initialize_root(args.results, args.resume)
     bind_profile(root, args.profile, selected, args.resume)
@@ -676,7 +761,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ).upper()
             print("[{}] APEX semantic audit: {}".format(cell_id, apex_audit))
 
-    report = summarize(root, args.profile, selected, rows, apex_audit)
+    report = summarize(
+        root,
+        args.profile,
+        selected,
+        rows,
+        apex_audit,
+        matrix["acceptance"],
+    )
     print("\nSimulation evidence: {}".format(root))
     print("Infrastructure integrity: {}".format(report["infrastructure_integrity"]))
     print("Performance reproduction: {}".format(report["performance_reproduction"]))

@@ -59,6 +59,14 @@ acceptance:
   candidate_nonfinite_command_count_maximum: 0
   mco_and_aut_candidate_first_lap_strictly_faster: true
   gbr_candidate_must_complete_lap: true
+  gbr_battle_collision_baseline:
+    runner_exit_code: 1
+    outcome: {status: collision, reason: collision_observed}
+    lap_count: 0
+    first_lap_time_s: null
+    collision_count: 1
+    reset_count: 0
+    command_finite_violations: 0
   historical_absolute_clearance_minimum_m: 0.43
 historical_reference_2026_08_09:
   note: reference only; every new run is judged from its own evidence
