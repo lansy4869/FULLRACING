@@ -1,0 +1,16 @@
+std_msgs/Header header
+bool collision
+uint32 collision_count
+uint32 reset_count
+float32 progress_m
+uint32 lap_count
+uint32 rejected_progress_jump_count
+float32 current_lap_time_s
+float32 last_lap_time_s
+uint64 sim_step
+float64 sim_time_s
+float64 wall_elapsed_s
+float32 real_time_factor
+builtin_interfaces/Time last_command_source_stamp
+bool command_transport_age_valid
+float32 command_transport_age_ms

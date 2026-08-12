@@ -1,0 +1,137 @@
+case_id: mco_battle_fast2_baseline_60s
+run_id: battle_fast2_mco_baseline_60s
+method: battle_fast2_download_baseline
+baseline_source_sha256: 0e348d4218b8ccf924a65a6fb35a98addd6ce5918926520c3a566fe1cbe0b69c
+baseline_source_size_bytes: 28040
+baseline_source_provenance: vda_rhp_benchmark.frozen/battle_fast2_node.provenance.yaml
+track: mco
+seed: 1
+ros_domain_id: 148
+vehicle_ros_domain_id: 10
+ros_localhost_only: true
+duration_s: 60.0
+bridge_drive_topic: /drive_sim
+planner_drive_topic: /drive_vda_shadow
+auto_reset_on_collision: false
+relay_enabled: true
+map_base: /home/jetson/simple_f1tenth_drl/maps/mco
+map_yaml: /home/jetson/simple_f1tenth_drl/maps/mco.yaml
+map_image: /home/jetson/simple_f1tenth_drl/maps/mco.png
+centerline_csv: /home/jetson/simple_f1tenth_drl/maps/mco_centerline.csv
+benchmark_mode: true
+vehicle_contract_path: package://vda_rhp_planner/config/vehicle.yaml
+vehicle_contract_sha256: ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+ground_truth_odom_topic: /vda_benchmark/ground_truth/odom
+command_timeout_s: 0.20
+vehicle_length: 0.50
+vehicle_width: 0.29
+vehicle_wheelbase: 0.25
+vehicle_lf: 0.125
+vehicle_lr: 0.125
+laser_x_offset: 0.12
+publish_path: false
+publish_markers: false
+publish_map: false
+topics:
+  - /scan
+  - /odom
+  - /drive_vda_shadow
+  - /f1tenth_gym/experiment_status
+  - /vda_benchmark/ground_truth/odom
+processes:
+  - name: bridge
+    role: simulator
+    argv:
+      - ros2
+      - run
+      - f1tenth_gym_ros_bridge
+      - f1tenth_gym_bridge
+      - --ros-args
+      - -p
+      - benchmark_mode:=true
+      - -p
+      - vehicle_contract_path:=package://vda_rhp_planner/config/vehicle.yaml
+      - -p
+      - vehicle_contract_sha256:=ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+      - -p
+      - map_base:=/home/jetson/simple_f1tenth_drl/maps/mco
+      - -p
+      - centerline_csv:=/home/jetson/simple_f1tenth_drl/maps/mco_centerline.csv
+      - -p
+      - timestep:=0.02
+      - -p
+      - drive_topic:=/drive_sim
+      - -p
+      - scan_topic:=/scan
+      - -p
+      - odom_topic:=/odom
+      - -p
+      - ground_truth_odom_topic:=/vda_benchmark/ground_truth/odom
+      - -p
+      - auto_reset_on_collision:=false
+      - -p
+      - command_timeout_s:=0.20
+      - -p
+      - vehicle_length:=0.50
+      - -p
+      - vehicle_width:=0.29
+      - -p
+      - vehicle_wheelbase:=0.25
+      - -p
+      - vehicle_lf:=0.125
+      - -p
+      - vehicle_lr:=0.125
+      - -p
+      - laser_x_offset:=0.12
+      - -p
+      - publish_path:=false
+      - -p
+      - publish_markers:=false
+      - -p
+      - publish_map:=false
+      - -p
+      - use_sim_time:=false
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true
+  - name: battle_fast2_baseline
+    role: controller
+    environment:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+    argv:
+      - ros2
+      - run
+      - vda_rhp_benchmark
+      - vda_rhp_battle_fast2_baseline
+      - --ros-args
+      - -p
+      - scan_topic:=/scan
+      - -p
+      - drive_topic:=/drive_vda_shadow
+      - -p
+      - marker_topic:=/vda_rhp/battle_fast2/arrow
+      - -p
+      - debug_scan_topic:=/vda_rhp/battle_fast2/front_scan
+      - -p
+      - use_sim_time:=false
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true
+  - name: relay
+    role: relay
+    argv:
+      - ros2
+      - run
+      - vda_rhp_benchmark
+      - vda_rhp_run_case
+      - --relay
+      - --input-topic
+      - /drive_vda_shadow
+      - --output-topic
+      - /drive_sim
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true

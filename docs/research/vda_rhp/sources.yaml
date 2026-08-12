@@ -1,0 +1,140 @@
+schema_version: 1
+retrieval_date: "2026-07-14"
+
+sources:
+  - source_id: SEZER_GOKASAN_2012
+    citation: >-
+      V. Sezer and M. Gokasan, "A novel obstacle avoidance algorithm:
+      'Follow the Gap Method'," Robotics and Autonomous Systems, vol. 60,
+      no. 9, pp. 1123-1134, 2012.
+    doi: 10.1016/j.robot.2012.05.021
+    url: https://www.sciencedirect.com/science/article/pii/S0921889012000838
+    access_level: PUBLIC_ABSTRACT
+    retrieved_at: "2026-07-13"
+    local_sha256: null
+    page_count: null
+    bibliographic_pages: "1123-1134"
+    evidence_scope: >-
+      ScienceDirect publisher article preview: metadata, abstract,
+      introduction, and section snippets; no full text was reviewed.
+
+  - source_id: EVANS_ET_AL_2024
+    citation: >-
+      B. D. Evans, H. W. Jordaan, and H. A. Engelbrecht,
+      "High-performance Racing on Unmapped Tracks using Local Maps,"
+      2024 IEEE Intelligent Vehicles Symposium (IV), pp. 851-856, 2024.
+    doi: 10.1109/IV55156.2024.10588861
+    arxiv_id: "2401.17732"
+    url: https://arxiv.org/abs/2401.17732
+    full_text_url: https://arxiv.org/pdf/2401.17732
+    access_level: FULL_TEXT
+    retrieved_at: "2026-07-13"
+    local_sha256: 417fe946e2ad01de6b05f71cde62eda15eddd0398df12ad15b29c8db9ea4a392
+    page_count: 6
+    evidence_scope: >-
+      Public arXiv full text reviewed, especially sections III-A, III-B,
+      IV-B through IV-D, and V. The PDF is not committed.
+
+  - source_id: KUSUMA_KIM_2025
+    citation: >-
+      A. A. K. A. Kusuma and J.-S. Kim, "Receding Horizon Smooth Trajectory
+      Generation and Tracking for Autonomous Mapless Racing," International
+      Journal of Control, Automation and Systems, vol. 23, pp. 3302-3314,
+      2025.
+    doi: 10.1007/s12555-025-0581-9
+    url: https://link.springer.com/article/10.1007/s12555-025-0581-9
+    author_project_url: https://sites.google.com/view/recedinghorizonplanner
+    access_level: FULL_TEXT
+    retrieved_at: "2026-07-14"
+    local_pdf_path: >-
+      /home/jetson/Downloads/Receding Horizon Smooth Trajectory Generation
+      and Tracking for Autonomous Mapless Racing.pdf
+    local_sha256: 73c942e1d5b1ea2e89389113010988903164781dfda1dad2eebeb0c88bc3e51d
+    page_count: 13
+    bibliographic_pages: "3302-3314"
+    reproduction_label: >-
+      Full-text-informed functional reproduction of Kusuma & Kim (2025),
+      independently implemented; original source code and complete
+      parameterization were unavailable. Not an exact reproduction.
+    full_text_review:
+      status: COMPLETE
+      reviewed_at: "2026-07-14"
+      confirmed_scope:
+        - >-
+          Current-scan local centerline and width estimation follows the
+          Evans et al. 2024 local-map method.
+        - >-
+          Cubic-spline normal-offset minimum-curvature QP and forward/backward
+          speed profiling are specified on pp. 3303-3304, Eq. (1)-(3).
+        - >-
+          Origin insertion, negative-x segment removal, point-count width
+          scheduling, and Python quadprog are specified on pp. 3306-3307,
+          Algorithm 1.
+        - >-
+          The committed reference is continuously transformed with odometry
+          and regenerated at progress 0.325 or displacement 2.5 m on
+          pp. 3307-3308, Algorithm 2.
+        - >-
+          Nonlinear MPC uses point-count-dependent diagonal Q/R, N=5,
+          T=0.125 s, and CasADi/IPOPT on p. 3308, Eq. (11)-(13).
+        - >-
+          Average compute is reported as 3.3 ms for minimum curvature and
+          15.3 ms for MPC; delayed replanning and high lap-time variance are
+          identified limitations on pp. 3312-3313.
+    source_code_search:
+      status: NOT_FOUND_AFTER_DOCUMENTED_SEARCH
+      reviewed_at: "2026-07-14"
+      embedded_files: NOT_FOUND_AFTER_DOCUMENTED_SEARCH
+      supplement: NOT_FOUND_AFTER_DOCUMENTED_SEARCH
+      author_repository: NOT_FOUND_AFTER_DOCUMENTED_SEARCH
+      third_party_full_reproduction: NOT_FOUND_AFTER_DOCUMENTED_SEARCH
+      documented_search:
+        - Local PDF embedded-file inspection reported zero embedded files.
+        - Springer article and supplementary-material links were reviewed.
+        - Public links on the authors' project page were reviewed.
+        - >-
+          Public GitHub and web searches by exact title, DOI, and author names
+          were reviewed for author code and third-party full reproductions.
+    evidence_scope: >-
+      The 13-page local full text was reviewed at the page and equation
+      locators recorded in the claim matrix. No embedded file, supplement,
+      author repository, or third-party full reproduction was found after the
+      documented public search; this is a dated search result, not an absolute
+      non-existence claim. The PDF is not committed.
+
+  - source_id: NUMEROW_ET_AL_2024
+    citation: >-
+      L. Numerow, A. Zanelli, A. Carron, and M. N. Zeilinger,
+      "Inherently robust suboptimal MPC for autonomous racing with anytime
+      feasible SQP," arXiv:2401.02194, 2024.
+    doi: 10.48550/arXiv.2401.02194
+    arxiv_id: "2401.02194"
+    url: https://arxiv.org/abs/2401.02194
+    full_text_url: https://arxiv.org/pdf/2401.02194
+    access_level: FULL_TEXT
+    retrieved_at: "2026-07-13"
+    local_sha256: 5a3912851305758ac0125ffaac82e3960ab57addcba03530b2240cea41647555
+    page_count: 8
+    evidence_scope: >-
+      Public arXiv full text reviewed, especially the abstract, section I-A,
+      section IV, and section VII. The PDF is not committed.
+
+  - source_id: PICCININI_ET_AL_2024
+    citation: >-
+      M. Piccinini, S. Gottschalk, M. Gerdts, and F. Biral,
+      "Computationally Efficient Minimum-Time Motion Primitives for Vehicle
+      Trajectory Planning," IEEE Open Journal of Intelligent Transportation
+      Systems, vol. 5, pp. 642-655, 2024.
+    doi: 10.1109/OJITS.2024.3476540
+    url: https://doi.org/10.1109/OJITS.2024.3476540
+    full_text_url: >-
+      https://iris.unitn.it/retrieve/d7ff5b19-8730-4bbf-a312-38e89c50aff0/2024-Piccinini%20et%20al-Computationally_Efficient_Minimum-Time_Motion_Primitives_for_Vehicle_Trajectory_Planning.pdf
+    access_level: FULL_TEXT
+    retrieved_at: "2026-07-13"
+    local_sha256: 8da17cce001077bc5f7c585f7b8113e7e933b15b6d8e557aa59aee2cd8e9f47b
+    page_count: 14
+    license: CC BY 4.0
+    evidence_scope: >-
+      Open publisher-version full text from the University of Trento
+      repository reviewed, especially section I-B, section IV-A.2, and
+      section V. The PDF is not committed.

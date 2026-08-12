@@ -1,0 +1,373 @@
+case_id: mco_mapless_rh_local_time_gain_60s
+run_id: mapless_rh_local_time_gain_mco_60s
+method: mapless_rh_local_time_gain_v9
+track: mco
+seed: 1
+ros_domain_id: 161
+vehicle_ros_domain_id: 10
+ros_localhost_only: true
+duration_s: 60.0
+bridge_drive_topic: /drive_sim
+planner_drive_topic: /drive_vda_shadow
+auto_reset_on_collision: false
+relay_enabled: true
+map_base: /home/jetson/simple_f1tenth_drl/maps/mco
+map_yaml: /home/jetson/simple_f1tenth_drl/maps/mco.yaml
+map_image: /home/jetson/simple_f1tenth_drl/maps/mco.png
+centerline_csv: /home/jetson/simple_f1tenth_drl/maps/mco_centerline.csv
+benchmark_mode: true
+vehicle_contract_path: package://vda_rhp_planner/config/vehicle.yaml
+vehicle_contract_sha256: ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+ground_truth_odom_topic: /vda_benchmark/ground_truth/odom
+command_timeout_s: 0.20
+vehicle_length: 0.50
+vehicle_width: 0.29
+vehicle_wheelbase: 0.25
+vehicle_lf: 0.125
+vehicle_lr: 0.125
+laser_x_offset: 0.12
+publish_path: false
+publish_markers: false
+publish_map: false
+topics:
+  - /scan
+  - /odom
+  - /drive_vda_shadow
+  - /f1tenth_gym/experiment_status
+  - /vda_benchmark/ground_truth/odom
+  - /battle_fast2/adaptive_speed_debug
+  - /mapless_rh/continuous_state
+  - /mapless_rh/local_time_gain_state
+processes:
+  - name: bridge
+    role: simulator
+    argv:
+      - ros2
+      - run
+      - f1tenth_gym_ros_bridge
+      - f1tenth_gym_bridge
+      - --ros-args
+      - -p
+      - benchmark_mode:=true
+      - -p
+      - vehicle_contract_path:=package://vda_rhp_planner/config/vehicle.yaml
+      - -p
+      - vehicle_contract_sha256:=ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+      - -p
+      - map_base:=/home/jetson/simple_f1tenth_drl/maps/mco
+      - -p
+      - centerline_csv:=/home/jetson/simple_f1tenth_drl/maps/mco_centerline.csv
+      - -p
+      - timestep:=0.02
+      - -p
+      - drive_topic:=/drive_sim
+      - -p
+      - scan_topic:=/scan
+      - -p
+      - odom_topic:=/odom
+      - -p
+      - ground_truth_odom_topic:=/vda_benchmark/ground_truth/odom
+      - -p
+      - auto_reset_on_collision:=false
+      - -p
+      - command_timeout_s:=0.20
+      - -p
+      - vehicle_length:=0.50
+      - -p
+      - vehicle_width:=0.29
+      - -p
+      - vehicle_wheelbase:=0.25
+      - -p
+      - vehicle_lf:=0.125
+      - -p
+      - vehicle_lr:=0.125
+      - -p
+      - laser_x_offset:=0.12
+      - -p
+      - publish_path:=false
+      - -p
+      - publish_markers:=false
+      - -p
+      - publish_map:=false
+      - -p
+      - use_sim_time:=false
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true
+  - name: mapless_rh_local_time_gain
+    role: controller
+    environment:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+    argv:
+      - ros2
+      - run
+      - spaceracing_2026
+      - mapless_rh_local_time_gain
+      - --ros-args
+      - -p
+      - scan_topic:=/scan
+      - -p
+      - drive_topic:=/drive_vda_shadow
+      - -p
+      - marker_topic:=/vda_rhp/mapless_rh_highspeed/arrow
+      - -p
+      - debug_scan_topic:=/vda_rhp/mapless_rh_highspeed/front_scan
+      - -p
+      - base_speed_scale:=1.65
+      - -p
+      - command_speed_limit:=3.2
+      - -p
+      - command_steering_limit:=0.4189
+      - -p
+      - use_reachability_core:=false
+      - -p
+      - racing_line_enabled:=false
+      - -p
+      - adaptive_speed_enabled:=true
+      - -p
+      - adaptive_passthrough_ceiling_enabled:=true
+      - -p
+      - adaptive_recovery_enabled:=true
+      - -p
+      - adaptive_recovery_max_speed:=1.2
+      - -p
+      - adaptive_recovery_min_clearance:=0.08
+      - -p
+      - adaptive_recovery_max_steering_rate:=1.4
+      - -p
+      - adaptive_recovery_steering_ready_tolerance:=0.03
+      - -p
+      - adaptive_primary_fallback_enabled:=true
+      - -p
+      - adaptive_primary_fallback_max_speed:=1.2
+      - -p
+      - adaptive_primary_fallback_min_clearance:=0.03
+      - -p
+      - adaptive_primary_fallback_min_front_clearance:=0.45
+      - -p
+      - adaptive_alternative_clearance_improvement:=0.08
+      - -p
+      - adaptive_recovery_scan_stride:=2
+      - -p
+      - hard_speed_limit:=3.2
+      - -p
+      - nominal_straight_speed:=3.2
+      - -p
+      - minimum_speed:=1.6
+      - -p
+      - preview_base_distance:=2.0
+      - -p
+      - preview_time:=1.0
+      - -p
+      - preview_min_distance:=3.0
+      - -p
+      - preview_max_distance:=7.0
+      - -p
+      - clearance_hard:=0.25
+      - -p
+      - clearance_free:=0.60
+      - -p
+      - clearance_speed_min:=1.6
+      - -p
+      - stopping_margin:=0.35
+      - -p
+      - reachability_max_speed:=2.5
+      - -p
+      - reachability_wheelbase:=0.25
+      - -p
+      - reachability_vehicle_width:=0.29
+      - -p
+      - reachability_max_steer:=0.4189
+      - -p
+      - reachability_steer_samples:=15
+      - -p
+      - reachability_base_margin:=0.10
+      - -p
+      - shield_enabled:=false
+      - -p
+      - global_raceline_advisor_enabled:=false
+      - -p
+      - minimum_time_speed_advisor_enabled:=false
+      - -p
+      - mpc_advisor_enabled:=false
+      - -p
+      - advisor_candidate_scoring_enabled:=false
+      - -p
+      - advisor_reference_candidate_enabled:=false
+      - -p
+      - advisor_guided_candidate_enabled:=false
+      - -p
+      - racing_global_enabled:=false
+      - -p
+      - raceline_local_planner_enabled:=false
+      - -p
+      - raceline_map_topic:=/mapless_rh/disabled/map
+      - -p
+      - global_raceline_state_topic:=/mapless_rh/disabled/global_raceline_state
+      - -p
+      - global_speed_state_topic:=/mapless_rh/disabled/global_speed_state
+      - -p
+      - local_time_gain_enabled:=true
+      - -p
+      - local_time_gain_apex_speed_decoupling_enabled:=true
+      - -p
+      - local_time_gain_residuals_csv:=0.0,0.035,-0.035,0.070,-0.070
+      - -p
+      - local_time_gain_prediction_horizon_s:=0.90
+      - -p
+      - local_time_gain_prediction_dt_s:=0.05
+      - -p
+      - local_time_gain_control_delay_s:=0.10
+      - -p
+      - local_time_gain_maximum_scan_age_s:=0.05
+      - -p
+      - local_time_gain_compute_budget_ms:=5.0
+      - -p
+      - local_time_gain_confirm_scans:=2
+      - -p
+      - local_time_gain_straight_stitch_enabled:=false
+      - -p
+      - local_time_gain_straight_stitch_admission_rad:=0.0175
+      - -p
+      - local_time_gain_straight_stitch_hold_rad:=0.0175
+      - -p
+      - local_time_gain_straight_stitch_filtered_rad:=0.020
+      - -p
+      - local_time_gain_straight_stitch_maximum_slope_radps:=0.25
+      - -p
+      - local_time_gain_straight_stitch_confirm_frames:=2
+      - -p
+      - local_time_gain_straight_stitch_open_confirm_frames:=3
+      - -p
+      - local_time_gain_minimum_abs_base_steering_rad:=0.060
+      - -p
+      - local_time_gain_wheelbase_m:=0.25
+      - -p
+      - local_time_gain_vehicle_length_m:=0.55
+      - -p
+      - local_time_gain_vehicle_width_m:=0.293
+      - -p
+      - local_time_gain_laser_x_offset_m:=0.12
+      - -p
+      - local_time_gain_minimum_clearance_m:=0.05
+      - -p
+      - local_time_gain_clearance_comparison_tolerance_m:=1e-9
+      - -p
+      - local_time_gain_minimum_forward_progress_gain_m:=0.002
+      - -p
+      - local_time_gain_minimum_curvature_continuity_gain_inv_m:=0.02
+      - -p
+      - local_time_gain_minimum_time_gain_score_s:=0.001
+      - -p
+      - local_time_gain_curvature_time_weight_s_m:=0.010
+      - -p
+      - local_time_gain_residual_penalty_s_per_rad:=0.020
+      - -p
+      - local_time_gain_curvature_transition_weight:=0.50
+      - -p
+      - local_time_gain_minimum_speed_mps:=0.10
+      - -p
+      - local_time_gain_range_roi_m:=6.0
+      - -p
+      - local_time_gain_roi_half_angle_rad:=2.40
+      - -p
+      - local_time_gain_minimum_informed_beams:=20
+      - -p
+      - local_time_gain_maximum_scan_points:=360
+      - -p
+      - local_time_gain_phase_entry_rad:=0.080
+      - -p
+      - local_time_gain_phase_apex_rad:=0.140
+      - -p
+      - local_time_gain_phase_exit_rad:=0.100
+      - -p
+      - local_time_gain_phase_release_rad:=0.055
+      - -p
+      - local_time_gain_phase_entry_slope_radps:=0.120
+      - -p
+      - local_time_gain_phase_entry_slope_latch_frames:=2
+      - -p
+      - local_time_gain_phase_apex_slope_radps:=0.080
+      - -p
+      - local_time_gain_phase_exit_slope_radps:=-0.120
+      - -p
+      - local_time_gain_phase_minimum_entry_frames:=6
+      - -p
+      - local_time_gain_phase_minimum_apex_frames:=3
+      - -p
+      - local_time_gain_phase_maximum_apex_frames:=7
+      - -p
+      - local_time_gain_phase_minimum_exit_frames:=2
+      - -p
+      - local_time_gain_phase_residual_target_rad:=0.035
+      - -p
+      - local_time_gain_phase_apex_residual_target_rad:=0.0175
+      - -p
+      - local_time_gain_phase_exit_residual_target_rad:=0.0
+      - -p
+      - local_time_gain_phase_apex_preview_enabled:=true
+      - -p
+      - local_time_gain_phase_apex_preview_confirm_scans:=2
+      - -p
+      - local_time_gain_phase_apex_preview_residual_target_rad:=0.012
+      - -p
+      - local_time_gain_phase_apex_preview_maximum_arm_age_frames:=2
+      - -p
+      - local_time_gain_phase_apex_preview_minimum_arm_hold_slope_radps:=-0.030
+      - -p
+      - local_time_gain_phase_apex_preview_minimum_certificate_slope_radps:=0.08
+      - -p
+      - local_time_gain_phase_apex_preview_minimum_crossing_window_slope_radps:=0.10
+      - -p
+      - local_time_gain_phase_apex_preview_maximum_gap_width_bin:=4
+      - -p
+      - local_time_gain_phase_apex_preview_maximum_base_clearance_m:=0.32
+      - -p
+      - local_time_gain_phase_apex_preview_maximum_continuation_base_clearance_m:=0.34
+      - -p
+      - local_time_gain_phase_apex_preview_maximum_crossing_jump_rad:=0.006
+      - -p
+      - local_time_gain_phase_apex_preview_maximum_entry_phase_frame:=9
+      - -p
+      - local_time_gain_phase_residual_slew_per_frame_rad:=0.0175
+      - -p
+      - local_time_gain_phase_clearance_credit_cap_m:=0.035
+      - -p
+      - local_time_gain_phase_clearance_credit_confirmation_frames:=2
+      - -p
+      - local_time_gain_phase_trend_window_frames:=5
+      - -p
+      - local_time_gain_phase_sign_frames:=3
+      - -p
+      - local_time_gain_phase_apex_continuation_start_frame:=5
+      - -p
+      - local_time_gain_phase_apex_continuation_minimum_inward_progress_ratio:=0.94
+      - -p
+      - local_time_gain_phase_apex_continuation_maximum_clearance_debit_m:=0.018
+      - -p
+      - local_time_gain_phase_apex_continuation_minimum_filtered_magnitude_ratio:=0.90
+      - -p
+      - local_time_gain_state_topic:=/mapless_rh/local_time_gain_state
+      - -p
+      - use_sim_time:=false
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true
+  - name: relay
+    role: relay
+    argv:
+      - ros2
+      - run
+      - vda_rhp_benchmark
+      - vda_rhp_run_case
+      - --relay
+      - --input-topic
+      - /drive_vda_shadow
+      - --output-topic
+      - /drive_sim
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true

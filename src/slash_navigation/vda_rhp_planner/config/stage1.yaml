@@ -1,0 +1,21 @@
+vda_rhp_stage1:
+  ros__parameters:
+    use_sim_time: false
+    output_topic: /drive_vda_shadow
+    target_speed_mps: 0.9
+    lookahead_m: 1.2
+    wheelbase_m: 0.25
+    maximum_steering_rad: 0.42
+    maximum_steering_rate_radps: 1.40
+    minimum_horizon_m: 0.75
+    minimum_lookahead_m: 0.55
+    horizon_reserve_m: 0.10
+    scan_stale_timeout_s: 0.20
+    odom_stale_timeout_s: 0.20
+    brake_deceleration_mps2: 5.0
+    watchdog_period_s: 0.05
+    laser_x_offset_m: 0.12
+    nominal_track_width_m: 1.8
+    resample_step_m: 0.25
+    minimum_segments: 3
+    expected_scan_frame_id: laser

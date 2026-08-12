@@ -1,0 +1,17 @@
+schema: fullracing.dependencies
+schema_version: 1
+platform:
+  os: Ubuntu 20.04
+  architecture: aarch64
+  ros_distribution: foxy
+  python: 3.8.10
+repositories:
+  f1tenth_gym:
+    url: https://github.com/f1tenth/f1tenth_gym
+    commit: 4fdb9c7e6fb7c701290f4dc18377d07c1681724f
+    license: MIT
+  simple_f1tenth_drl:
+    url: https://github.com/BDEvan5/simple_f1tenth_drl
+    commit: aa56651018ca70e0d9876f65ddea0ba58184cb6a
+    license_status: no repository-root LICENSE found; fetch externally, do not redistribute
+python_lock: requirements-sim.txt

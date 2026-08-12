@@ -1,0 +1,99 @@
+case_id: spielberg_shadow
+run_id: foundation_smoke
+method: zero_command
+track: spielberg
+seed: 1
+ros_domain_id: 140
+vehicle_ros_domain_id: 10
+ros_localhost_only: true
+duration_s: 5.0
+bridge_drive_topic: /drive_sim
+planner_drive_topic: /drive_vda_shadow
+auto_reset_on_collision: false
+relay_enabled: false
+map_base: /home/jetson/sim_ws/src/f1tenth_gym_ros/maps/Spielberg_map
+map_yaml: /home/jetson/sim_ws/src/f1tenth_gym_ros/maps/Spielberg_map.yaml
+map_image: /home/jetson/sim_ws/src/f1tenth_gym_ros/maps/Spielberg_map.png
+centerline_csv: /home/jetson/SpaceRacing_win0711_hw/generated/spielberg/Spielberg_reftrack.csv
+benchmark_mode: true
+vehicle_contract_path: package://vda_rhp_planner/config/vehicle.yaml
+vehicle_contract_sha256: ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+ground_truth_odom_topic: /vda_benchmark/ground_truth/odom
+command_timeout_s: 0.20
+vehicle_length: 0.50
+vehicle_width: 0.29
+vehicle_wheelbase: 0.25
+vehicle_lf: 0.125
+vehicle_lr: 0.125
+laser_x_offset: 0.12
+publish_path: false
+publish_markers: false
+publish_map: false
+topics:
+  - /scan
+  - /odom
+  - /drive_vda_shadow
+  - /f1tenth_gym/experiment_status
+  - /vda_benchmark/ground_truth/odom
+processes:
+  - name: bridge
+    role: simulator
+    argv:
+      - ros2
+      - run
+      - f1tenth_gym_ros_bridge
+      - f1tenth_gym_bridge
+      - --ros-args
+      - -p
+      - benchmark_mode:=true
+      - -p
+      - vehicle_contract_path:=package://vda_rhp_planner/config/vehicle.yaml
+      - -p
+      - vehicle_contract_sha256:=ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+      - -p
+      - map_base:=/home/jetson/sim_ws/src/f1tenth_gym_ros/maps/Spielberg_map
+      - -p
+      - centerline_csv:=/home/jetson/SpaceRacing_win0711_hw/generated/spielberg/Spielberg_reftrack.csv
+      - -p
+      - drive_topic:=/drive_sim
+      - -p
+      - scan_topic:=/scan
+      - -p
+      - odom_topic:=/odom
+      - -p
+      - ground_truth_odom_topic:=/vda_benchmark/ground_truth/odom
+      - -p
+      - auto_reset_on_collision:=false
+      - -p
+      - command_timeout_s:=0.20
+      - -p
+      - vehicle_length:=0.50
+      - -p
+      - vehicle_width:=0.29
+      - -p
+      - vehicle_wheelbase:=0.25
+      - -p
+      - vehicle_lf:=0.125
+      - -p
+      - vehicle_lr:=0.125
+      - -p
+      - laser_x_offset:=0.12
+      - -p
+      - publish_path:=false
+      - -p
+      - publish_markers:=false
+      - -p
+      - publish_map:=false
+      - -p
+      - use_sim_time:=false
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true
+  - name: controller
+    role: controller
+    argv: [ros2, run, vda_rhp_benchmark, vda_rhp_zero_command,
+           --ros-args, -p, output_topic:=/drive_vda_shadow,
+           -p, use_sim_time:=false]
+    startup_timeout_s: 10.0
+    shutdown_timeout_s: 5.0
+    required: true

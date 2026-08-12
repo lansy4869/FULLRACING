@@ -1,0 +1,29 @@
+# ROS/colcon products
+/build/
+/install/
+/log/
+/runtime_generated/
+
+# External, commit-pinned evaluation dependencies
+/.deps/
+/third_party/
+
+# Generated simulation evidence (bags are large and remain local)
+/results/
+
+# Python/tool caches
+__pycache__/
+*.py[cod]
+*.nbi
+*.nbc
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Editors and local overrides
+.idea/
+.vscode/
+*.swp
+.env
+.env.*
+!.env.example

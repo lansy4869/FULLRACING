@@ -1,0 +1,156 @@
+schema_version: 1
+review_date: "2026-07-14"
+
+permitted_runtime_spdx:
+  - Apache-2.0
+  - MIT
+
+forbidden_runtime_modules:
+  - trajectory_planning_helpers
+  - quadprog
+  - hpipm
+  - casadi
+  - cvxpy
+
+dispositions:
+  runtime_derived: >-
+    Behavior may be adapted behind a VDA pure interface under the recorded
+    license, pin, hash, attribution, modification notice, and safety tests.
+  test_oracle: >-
+    The pinned file may guide formulas or black-box comparison in tests but is
+    not a VDA runtime dependency and is not copied into runtime.
+  external_oracle: >-
+    The project remains outside the repository and runtime; comparison may be
+    performed only in a separately provisioned environment.
+  forbidden_runtime: >-
+    The artifact or dependency must not be vendored, imported, linked, or
+    copied into VDA runtime.
+
+sources:
+  - source_id: F1TENTH_BENCHMARKS
+    name: BDEvan5/f1tenth_benchmarks
+    url: https://github.com/BDEvan5/f1tenth_benchmarks
+    commit: c9730789dd0fa85fc18dd4b600c5246e134ebe22
+    branch: master
+    spdx: Apache-2.0
+    license_path: LICENSE.md
+    license_sha256: 094bedda295c0702807d1027a00e1134f4cb71d523dc49f6d4b3caf589053068
+    disposition: runtime_derived
+    dependency_closure_risk: >-
+      The root license is Apache-2.0, but local-map files include mixed
+      file-level provenance and dependencies on trajectory_planning_helpers
+      and quadprog. Only the explicitly selected files and dispositions below
+      are approved; the repository is never accepted as a unit.
+    selected_files:
+      - path: f1tenth_benchmarks/mapless_racing/FollowTheGap.py
+        sha256: ff306511c431a280ddfbddd178fa6057f92d25586bdd39b8121b821b6b6904dd
+        disposition: runtime_derived
+        notice_id: BDEVAN5_FOLLOW_THE_GAP_PY
+        reuse_boundary: >-
+          Adapt only scan preprocessing, closest-obstacle bubble, pinned
+          qualifying-gap
+          selection, target selection, and speed-tier behavior behind the VDA
+          pure safe interface. Retain a prominent modification notice and add
+          no-gap, nonfinite-scan, and variable-beam-count fail-safe tests.
+        adapted_runtime_paths:
+          - src/slash_navigation/spaceracing_2026/spaceracing_2026/bdevan5_ftg_core.py
+          - src/slash_navigation/spaceracing_2026/spaceracing_2026/bdevan5_ftg_node.py
+        modification_date: "2026-08-09"
+      - path: params/FollowTheGap.yaml
+        sha256: c09778f02bfa2e28ff5de821694726e23bd27c5f8aecf6e99a361d681feb64c4
+        disposition: runtime_derived
+        notice_id: BDEVAN5_FOLLOW_THE_GAP_PARAMS
+        reuse_boundary: >-
+          Parameter names and behavior may inform independently validated VDA
+          configuration; values are not accepted without safety-bound tests.
+        adapted_runtime_paths:
+          - src/slash_navigation/spaceracing_2026/spaceracing_2026/bdevan5_ftg_core.py
+        modification_date: "2026-08-09"
+      - path: f1tenth_benchmarks/localmap_racing/LocalMapGenerator.py
+        sha256: b6e88c757d9a6d5b0cef5b5ef550818978014434d7c5f767acd9d11be7ed033c
+        disposition: test_oracle
+        reuse_boundary: >-
+          Use only for behavior/oracle guidance. Any runtime boundary subset
+          must be independently rewritten from scan geometry with every
+          trajectory_planning_helpers dependency removed.
+    forbidden_runtime_artifacts:
+      - path: f1tenth_benchmarks/localmap_racing/local_opt_min_curv.py
+        disposition: forbidden_runtime
+        reason: >-
+          Retains TUM/LGPL provenance and imports quadprog and
+          trajectory_planning_helpers despite the repository root license.
+      - path: f1tenth_benchmarks/localmap_racing/LocalMap.py
+        disposition: forbidden_runtime
+        reason: Mixed dependency closure is outside the approved VDA runtime subset.
+      - path: f1tenth_benchmarks/localmap_racing/LocalReference.py
+        disposition: forbidden_runtime
+        reason: Mixed dependency closure is outside the approved VDA runtime subset.
+      - path: f1tenth_benchmarks/localmap_racing/LocalMapPP.py
+        disposition: forbidden_runtime
+        reason: Mixed dependency closure is outside the approved VDA runtime subset.
+      - path: f1tenth_benchmarks/localmap_racing/LocalMPCC.py
+        disposition: forbidden_runtime
+        reason: Mixed dependency closure is outside the approved VDA runtime subset.
+      - path: trajectory_planning_helpers
+        disposition: forbidden_runtime
+        reason: LGPL/mixed file-level provenance is not approved for VDA runtime.
+
+  - source_id: F1TENTH_PLANNING
+    name: f1tenth/f1tenth_planning
+    url: https://github.com/f1tenth/f1tenth_planning
+    commit: 70f0b6ccd09a975ee8711e132e75800da6cc61e0
+    branch: main
+    spdx: MIT
+    license_path: LICENSE
+    license_sha256: c9efdf579c49125a1c138006c7386f2b4cd36bccf37a7672098d14e69f925229
+    disposition: test_oracle
+    dependency_closure_risk: >-
+      The selected controller implementation depends on CVXPY and its solver
+      stack. Only pinned formulas and utility behavior may be used as test
+      oracles; the package is not a VDA runtime dependency.
+    selected_files:
+      - path: f1tenth_planning/control/kinematic_mpc/kinematic_mpc.py
+        sha256: 5f8fe12ac5aa19f889f1af1930d0d42be563cb794303305671f5e0c684e6282f
+        disposition: test_oracle
+        reuse_boundary: >-
+          Test-only kinematic-model and MPC formula oracle; never add the
+          package or CVXPY dependency to VDA runtime.
+      - path: f1tenth_planning/utils/utils.py
+        sha256: 6528c20fa1709cc01a85488e58350a7b610d266bc4eb3a2176090b080d0249b1
+        disposition: test_oracle
+        reuse_boundary: Test-only geometry and nearest-point formula oracle.
+    forbidden_runtime_artifacts:
+      - path: cvxpy
+        disposition: forbidden_runtime
+        reason: The CVXPY package and solver closure are not VDA runtime dependencies.
+
+  - source_id: ALEX_LINIGER_MPCC
+    name: alexliniger/MPCC
+    url: https://github.com/alexliniger/MPCC
+    commit: bd331621ba47ae3326711922a863bdb1cdf2d2ea
+    branch: master
+    spdx: Apache-2.0
+    license_path: LICENSE
+    license_sha256: null
+    disposition: external_oracle
+    dependency_closure_risk: >-
+      The project uses an unpinned native BLASFEO/HPIPM dependency tree. It is
+      external/oracle-only and must not be vendored, linked, or provisioned as
+      part of the ROS runtime.
+    selected_files: []
+    forbidden_runtime_artifacts:
+      - path: hpipm
+        disposition: forbidden_runtime
+        reason: Unpinned native solver dependency is outside the ROS runtime boundary.
+      - path: blasfeo
+        disposition: forbidden_runtime
+        reason: Unpinned native linear-algebra dependency is outside the ROS runtime boundary.
+
+license_boundary:
+  - >-
+    GPL, LGPL, and unlicensed projects remain external comparison or oracle
+    references only unless a later evidence review and explicit approval
+    changes this ledger.
+  - >-
+    A repository root license never overrides more restrictive file-level
+    notices or imported dependency provenance.

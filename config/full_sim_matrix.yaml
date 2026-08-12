@@ -1,0 +1,66 @@
+schema: fullracing.battle_v9_matrix
+schema_version: 1
+execution_mode: sequential_only
+candidate: v9
+baseline: battle
+conditions:
+  timestep_s: 0.02
+  command_timeout_s: 0.20
+  simulator_scan_seed: 12345
+  simulator_start_index: 1
+  vehicle_ros_domain_id: 10
+  ros_localhost_only: true
+  auto_reset_on_collision: false
+  public_drive_topic_forbidden: /drive
+  controller_topic: /drive_vda_shadow
+  simulator_topic: /drive_sim
+profiles:
+  smoke:
+    duration_s: 15.0
+    performance_claim: false
+    cells:
+      - {track: mco, variant: battle}
+      - {track: mco, variant: v9}
+  mco:
+    duration_s: 120.0
+    performance_claim: true
+    cells:
+      - {track: mco, variant: battle}
+      - {track: mco, variant: v9}
+  full:
+    duration_s: 120.0
+    performance_claim: true
+    cells:
+      - {track: mco, variant: battle}
+      - {track: mco, variant: v9}
+      - {track: aut, variant: v9}
+      - {track: aut, variant: battle}
+      - {track: gbr, variant: battle}
+      - {track: gbr, variant: v9}
+variants:
+  battle:
+    method: battle_fast2_download_baseline
+    ros_domain_id: 149
+    canonical_template: src/slash_sim/vda_rhp_benchmark/config/cases/mco_battle_fast2_baseline_lap.yaml
+    source_sha256: 0e348d4218b8ccf924a65a6fb35a98addd6ce5918926520c3a566fe1cbe0b69c
+  v9:
+    method: mapless_rh_local_time_gain_v9
+    ros_domain_id: 162
+    canonical_template: src/slash_sim/vda_rhp_benchmark/config/cases/mco_mapless_rh_local_time_gain_lap.yaml
+    controller_source_sha256: 28ede3c4665ad6d6122b3755c3f3b6e1f1c3409f1558bf77c8b8fa2437edc6d2
+    parent_source_sha256: dcca7cfc813921b31bdcbd8ff0b0a25bee56f8e2e318892481ead28a79d39cd7
+canonical_template_sha256:
+  battle: 62a9871217f292c43d4e6c2eae04f568b2a65839efb68478da64f56a6ee2af14
+  v9: 7e02b7de457ad27c85c6527ee33d48d6e9b5e5645f80081eed912dc366a71036
+acceptance:
+  candidate_collision_count_maximum: 0
+  candidate_reset_count_maximum: 0
+  candidate_nonfinite_command_count_maximum: 0
+  mco_and_aut_candidate_first_lap_strictly_faster: true
+  gbr_candidate_must_complete_lap: true
+  historical_absolute_clearance_minimum_m: 0.43
+historical_reference_2026_08_09:
+  note: reference only; every new run is judged from its own evidence
+  mco: {battle_first_lap_s: 85.400, v9_first_lap_s: 79.580}
+  aut: {battle_first_lap_s: 46.140, v9_first_lap_s: 43.300}
+  gbr: {battle: collision_dnf_at_59.04_s, v9_first_lap_s: 90.140}

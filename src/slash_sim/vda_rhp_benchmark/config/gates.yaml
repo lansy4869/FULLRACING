@@ -1,0 +1,171 @@
+version: 1
+
+# Provenance: docs/superpowers/specs/2026-07-13-vda-rhp-mapless-racing-design.md
+# Foundation smoke uses no planner debug stream; these hard gates are evaluated
+# by verdict.py before the independent clearance threshold.
+foundation:
+  required_topics_profile: zero_command
+  hard_gates:
+    - bag_integrity
+    - graph_isolation
+    - vehicle_contract
+    - collision_count
+    - reset_count
+    - command_finite
+    - simulator_and_wall_time
+  metrics:
+    minimum_clearance_m:
+      minimum: 0.43
+      required: true
+
+# The v8 controller remains a foundation-stage method, but its bounded
+# continuity and recovery decisions must be retained as first-class bag
+# evidence.  Its safety gates deliberately remain identical to foundation.
+foundation_continuous:
+  required_topics_profile: mapless_rh_continuous_v8
+  hard_gates:
+    - bag_integrity
+    - graph_isolation
+    - vehicle_contract
+    - collision_count
+    - reset_count
+    - command_finite
+    - simulator_and_wall_time
+  metrics:
+    minimum_clearance_m:
+      minimum: 0.43
+      required: true
+
+# The v9 route selector retains the v8 evidence and adds one per-frame local
+# candidate-decision stream.  Acceptance gates stay comparable with the
+# foundation methods; the extra topic preserves the route-selection evidence.
+foundation_local_time_gain:
+  required_topics_profile: mapless_rh_local_time_gain_v9
+  hard_gates:
+    - bag_integrity
+    - graph_isolation
+    - vehicle_contract
+    - collision_count
+    - reset_count
+    - command_finite
+    - simulator_and_wall_time
+  metrics:
+    minimum_clearance_m:
+      minimum: 0.43
+      required: true
+
+# SN-LPTG keeps the foundation acceptance threshold while binding its
+# scan-native passage-time-gradient decisions as mandatory bag evidence.
+foundation_sn_lptg:
+  required_topics_profile: mapless_rh_sn_lptg_v10
+  hard_gates:
+    - bag_integrity
+    - graph_isolation
+    - vehicle_contract
+    - collision_count
+    - reset_count
+    - command_finite
+    - simulator_and_wall_time
+  metrics:
+    minimum_clearance_m:
+      minimum: 0.43
+      required: true
+
+# Async-active v12 keeps the exact same acceptance gates.  Its separate
+# profile only binds the additional mandatory schema-15 handoff evidence.
+foundation_sn_lptg_async_active:
+  required_topics_profile: mapless_rh_sn_lptg_async_active_v12
+  hard_gates:
+    - bag_integrity
+    - graph_isolation
+    - vehicle_contract
+    - collision_count
+    - reset_count
+    - command_finite
+    - simulator_and_wall_time
+  metrics:
+    minimum_clearance_m:
+      minimum: 0.43
+      required: true
+
+# Provenance: docs/superpowers/plans/2026-07-13-vda-rhp-04-evaluation-deployment.md
+# Future 2025-functional/VDA-RHP methods add planner-debug and timing evidence;
+# equality at timing/deadline limits is a failure, while a zero age slope
+# passes.  MPC and handoff thresholds come from the staged fast-simulation
+# acceptance route; candidate feasibility was raised from the preliminary
+# Plan-04 value to the Stage-2 demonstrated 90% requirement.  Adaptive-only
+# evidence is optional so fixed mode remains comparable, but every available
+# adaptive metric is still thresholded and can fail the common profile.
+future_vda_rhp:
+  required_topics_profile: vda_rhp_full
+  hard_gates:
+    - bag_integrity
+    - graph_isolation
+    - vehicle_contract
+    - collision_count
+    - reset_count
+    - command_finite
+    - simulator_and_wall_time
+  metrics:
+    adaptive_evaluation_rate:
+      minimum: 0.80
+      required: false
+    adaptive_consistency_valid_rate:
+      minimum: 0.80
+      required: false
+    adaptive_trigger_rate:
+      minimum: 0.001
+      required: false
+    adaptive_trigger_to_switch_success_rate:
+      minimum: 1.0
+      required: false
+    adaptive_switch_rate:
+      minimum: 0.001
+      required: false
+    minimum_clearance_m:
+      minimum: 0.43
+      required: true
+    candidate_feasible_rate:
+      minimum: 0.90
+      required: true
+    commit_handoff_discontinuity_p95_m:
+      maximum: 0.10
+      required: true
+    committed_coverage:
+      minimum: 0.95
+      required: true
+    fallback_rate:
+      maximum: 0.05
+      required: true
+    emergency_brake_rate:
+      maximum: 0.02
+      required: true
+    lateral_error_rms_m:
+      maximum: 0.08
+      required: true
+    tracking_error_valid_rate:
+      minimum: 0.95
+      required: true
+    mpc_success_rate:
+      minimum: 0.95
+      required: true
+    mpc_solve_p95_s:
+      maximum: 0.125
+      maximum_inclusive: false
+      required: true
+    mpc_internal_deadline_miss_rate:
+      maximum: 0.01
+      maximum_inclusive: false
+      required: true
+    deadline_miss_rate:
+      maximum: 0.01
+      maximum_inclusive: false
+      required: true
+    scan_age_slope_s_per_s:
+      minimum: -0.01
+      maximum: 0.01
+      required: true
+    odom_age_slope_s_per_s:
+      minimum: -0.01
+      maximum: 0.01
+      required: true

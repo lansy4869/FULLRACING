@@ -1,0 +1,5 @@
+# Preserve imported byte-identity artifacts without treating their historical
+# trailing whitespace as newly introduced formatting defects.
+/baselines/battle_fast2_node.py -whitespace
+/src/slash_navigation/spaceracing_2026/spaceracing_2026/battle_fast2_node.py -whitespace
+/docs/research/** -whitespace

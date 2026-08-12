@@ -1,0 +1,18 @@
+vda_rhp_stage2:
+  ros__parameters:
+    use_sim_time: false
+    output_topic: /drive_vda_shadow
+    vehicle_contract_path: ""
+    maximum_speed_mps: 1.0
+    lookahead_m: 1.2
+    minimum_horizon_m: 0.75
+    minimum_lookahead_m: 0.55
+    horizon_reserve_m: 0.10
+    scan_stale_timeout_s: 0.20
+    odom_stale_timeout_s: 0.20
+    watchdog_period_s: 0.05
+    nominal_track_width_m: 1.8
+    resample_step_m: 0.25
+    minimum_segments: 3
+    optimizer_safety_margin_m: 0.05
+    expected_scan_frame_id: laser

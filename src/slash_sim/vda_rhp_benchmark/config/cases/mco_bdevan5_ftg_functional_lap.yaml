@@ -1,0 +1,173 @@
+case_id: mco_bdevan5_ftg_functional_lap
+run_id: bdevan5_ftg_functional_mco_lap
+method: bdevan5_ftg_functional
+upstream_source_id: F1TENTH_BENCHMARKS
+upstream_commit: c9730789dd0fa85fc18dd4b600c5246e134ebe22
+upstream_source_path: f1tenth_benchmarks/mapless_racing/FollowTheGap.py
+upstream_source_sha256: ff306511c431a280ddfbddd178fa6057f92d25586bdd39b8121b821b6b6904dd
+upstream_params_path: params/FollowTheGap.yaml
+upstream_params_sha256: c09778f02bfa2e28ff5de821694726e23bd27c5f8aecf6e99a361d681feb64c4
+upstream_license: Apache-2.0
+upstream_license_sha256: 094bedda295c0702807d1027a00e1134f4cb71d523dc49f6d4b3caf589053068
+adaptation_kind: behavior_derived_functional
+adaptation_notice: >-
+  SpaceRacing 2026 ROS2/pure-function adaptation with strict scan-contract
+  validation and fail-closed empty/nonfinite/no-gap handling; pinned
+  rightmost-first qualifying-gap selection remains unchanged.
+track: mco
+seed: 1
+ros_domain_id: 167
+vehicle_ros_domain_id: 10
+ros_localhost_only: true
+duration_s: 120.0
+bridge_drive_topic: /drive_sim
+planner_drive_topic: /drive_vda_shadow
+auto_reset_on_collision: false
+relay_enabled: true
+map_base: /home/jetson/simple_f1tenth_drl/maps/mco
+map_yaml: /home/jetson/simple_f1tenth_drl/maps/mco.yaml
+map_image: /home/jetson/simple_f1tenth_drl/maps/mco.png
+centerline_csv: /home/jetson/simple_f1tenth_drl/maps/mco_centerline.csv
+benchmark_mode: true
+vehicle_contract_path: package://vda_rhp_planner/config/vehicle.yaml
+vehicle_contract_sha256: ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+ground_truth_odom_topic: /vda_benchmark/ground_truth/odom
+command_timeout_s: 0.20
+vehicle_length: 0.50
+vehicle_width: 0.29
+vehicle_wheelbase: 0.25
+vehicle_lf: 0.125
+vehicle_lr: 0.125
+laser_x_offset: 0.12
+publish_path: false
+publish_markers: false
+publish_map: false
+topics:
+  - /scan
+  - /odom
+  - /drive_vda_shadow
+  - /f1tenth_gym/experiment_status
+  - /vda_benchmark/ground_truth/odom
+processes:
+  - name: bridge
+    role: simulator
+    argv:
+      - ros2
+      - run
+      - f1tenth_gym_ros_bridge
+      - f1tenth_gym_bridge
+      - --ros-args
+      - -p
+      - benchmark_mode:=true
+      - -p
+      - vehicle_contract_path:=package://vda_rhp_planner/config/vehicle.yaml
+      - -p
+      - vehicle_contract_sha256:=ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+      - -p
+      - map_base:=/home/jetson/simple_f1tenth_drl/maps/mco
+      - -p
+      - centerline_csv:=/home/jetson/simple_f1tenth_drl/maps/mco_centerline.csv
+      - -p
+      - timestep:=0.02
+      - -p
+      - drive_topic:=/drive_sim
+      - -p
+      - scan_topic:=/scan
+      - -p
+      - odom_topic:=/odom
+      - -p
+      - ground_truth_odom_topic:=/vda_benchmark/ground_truth/odom
+      - -p
+      - auto_reset_on_collision:=false
+      - -p
+      - command_timeout_s:=0.20
+      - -p
+      - vehicle_length:=0.50
+      - -p
+      - vehicle_width:=0.29
+      - -p
+      - vehicle_wheelbase:=0.25
+      - -p
+      - vehicle_lf:=0.125
+      - -p
+      - vehicle_lr:=0.125
+      - -p
+      - laser_x_offset:=0.12
+      - -p
+      - publish_path:=false
+      - -p
+      - publish_markers:=false
+      - -p
+      - publish_map:=false
+      - -p
+      - use_sim_time:=false
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true
+  - name: bdevan5_ftg_functional
+    role: controller
+    environment:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+    argv:
+      - ros2
+      - run
+      - spaceracing_2026
+      - bdevan5_ftg_functional
+      - --ros-args
+      - -p
+      - scan_topic:=/scan
+      - -p
+      - drive_topic:=/drive_vda_shadow
+      - -p
+      - expected_beam_count:=1080
+      - -p
+      - expected_field_of_view_rad:=4.7
+      - -p
+      - field_of_view_tolerance_rad:=0.001
+      - -p
+      - crop_beams_each_side:=135
+      - -p
+      - preprocess_conv_size:=3
+      - -p
+      - best_point_conv_size:=80
+      - -p
+      - max_lidar_dist_m:=10.0
+      - -p
+      - bubble_radius_beams:=160
+      - -p
+      - safe_threshold_beams:=5
+      - -p
+      - fast_speed_mps:=5.0
+      - -p
+      - straights_speed_mps:=5.0
+      - -p
+      - corners_speed_mps:=3.0
+      - -p
+      - straights_steering_angle_rad:=0.174
+      - -p
+      - fast_steering_angle_rad:=0.0785
+      - -p
+      - maximum_steering_angle_rad:=0.4
+      - -p
+      - use_sim_time:=false
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true
+  - name: relay
+    role: relay
+    argv:
+      - ros2
+      - run
+      - vda_rhp_benchmark
+      - vda_rhp_run_case
+      - --relay
+      - --input-topic
+      - /drive_vda_shadow
+      - --output-topic
+      - /drive_sim
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true

@@ -1,0 +1,14 @@
+std_msgs/Header header
+uint8 OBSERVATION_NONE=0
+uint8 OBSERVATION_LEFT=1
+uint8 OBSERVATION_RIGHT=2
+uint8 OBSERVATION_BOTH=3
+CorridorSample[] samples
+float32 trusted_horizon_m
+float32 minimum_confidence
+uint8 current_observation
+bool continuous
+bool odom_degraded
+uint32 history_segment_count
+bool left_directly_observed
+bool right_directly_observed

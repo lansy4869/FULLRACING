@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Stable top-level entrypoint for dependency, build, test, and simulation work.
+
+set -Eeuo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+
+usage() {
+  cat >&2 <<'EOF'
+FULLRACING
+
+Usage:
+  ./fullracing deps [--verify-only] [--install-python]
+  ./fullracing check [--json]
+  ./fullracing build
+  ./fullracing test
+  ./fullracing case TRACK {battle|v9} DURATION_S NEW_RESULTS_ROOT
+  ./fullracing sim {smoke|mco|full} --results NEW_CAMPAIGN_ROOT [--resume]
+
+Simulation is localhost-only and uses /drive_vda_shadow -> /drive_sim. This
+entrypoint never starts VESC, Livox, f1tenth_stack, or the public /drive topic.
+EOF
+  exit 2
+}
+
+[[ $# -gt 0 ]] || usage
+COMMAND="$1"
+shift
+case "$COMMAND" in
+  deps) exec bash "$ROOT/tools/bootstrap_dependencies.sh" "$@" ;;
+  check) exec python3 "$ROOT/tools/check_environment.py" "$@" ;;
+  build) [[ $# -eq 0 ]] || usage; exec bash "$ROOT/tools/build_workspace.sh" ;;
+  test) [[ $# -eq 0 ]] || usage; exec bash "$ROOT/tools/run_tests.sh" ;;
+  case) exec bash "$ROOT/tools/run_case.sh" "$@" ;;
+  sim) exec python3 "$ROOT/tools/run_simulation.py" "$@" ;;
+  -h|--help|help) usage ;;
+  *) usage ;;
+esac

@@ -1,0 +1,96 @@
+version: 1
+methods:
+  battle_fast2_download_baseline:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+  bdevan5_ftg_functional:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+  mapless_rh_highspeed_hybrid:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+  mapless_rh_highspeed_hybrid_fresh:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+  mapless_rh_continuous_v8:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+    /battle_fast2/adaptive_speed_debug: std_msgs/msg/Float32MultiArray
+    /mapless_rh/continuous_state: std_msgs/msg/Float32MultiArray
+  mapless_rh_local_time_gain_v9:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+    /battle_fast2/adaptive_speed_debug: std_msgs/msg/Float32MultiArray
+    /mapless_rh/continuous_state: std_msgs/msg/Float32MultiArray
+    /mapless_rh/local_time_gain_state: std_msgs/msg/Float32MultiArray
+  mapless_rh_sn_lptg_v10:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+    /battle_fast2/adaptive_speed_debug: std_msgs/msg/Float32MultiArray
+    /mapless_rh/continuous_state: std_msgs/msg/Float32MultiArray
+    /mapless_rh/sn_lptg_state: std_msgs/msg/Float32MultiArray
+  mapless_rh_sn_lptg_async_shadow_v11:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+    /battle_fast2/adaptive_speed_debug: std_msgs/msg/Float32MultiArray
+    /mapless_rh/continuous_state: std_msgs/msg/Float32MultiArray
+    /mapless_rh/sn_lptg_state: std_msgs/msg/Float32MultiArray
+  mapless_rh_sn_lptg_async_active_v12:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+    /battle_fast2/adaptive_speed_debug: std_msgs/msg/Float32MultiArray
+    /mapless_rh/continuous_state: std_msgs/msg/Float32MultiArray
+    /mapless_rh/sn_lptg_state: std_msgs/msg/Float32MultiArray
+    /mapless_rh/sn_lptg_handoff_state: std_msgs/msg/Float32MultiArray
+  zero_command:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+  rhp_2025_functional:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+    /vda_rhp/planner_debug: vda_rhp_msgs/msg/PlannerDebug
+    /vda_rhp/planner_profiling: vda_rhp_msgs/msg/PlannerProfiling
+    /vda_rhp/committed_trajectory: nav_msgs/msg/Path
+  vda_rhp_full:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+    /vda_rhp/planner_debug: vda_rhp_msgs/msg/PlannerDebug
+    /vda_rhp/planner_profiling: vda_rhp_msgs/msg/PlannerProfiling
+    /vda_rhp/committed_trajectory: nav_msgs/msg/Path
+    /vda_rhp/temporal_corridor: vda_rhp_msgs/msg/TemporalCorridor

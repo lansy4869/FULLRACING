@@ -1,0 +1,14 @@
+schema_version: 1
+artifact: battle_fast2_node.py
+captured_on: "2026-07-17"
+source_path: /home/jetson/Downloads/battle_fast2_node.py
+source_sha256: 0e348d4218b8ccf924a65a6fb35a98addd6ce5918926520c3a566fe1cbe0b69c
+source_size_bytes: 28040
+source_logical_line_count: 651
+source_newline_count: 650
+source_terminal_newline: false
+storage_resource: battle_fast2_node.py.b64
+storage_encoding: base64
+decision_logic_changes: none
+runtime_adapter_changes:
+  - suppress module-global print calls
