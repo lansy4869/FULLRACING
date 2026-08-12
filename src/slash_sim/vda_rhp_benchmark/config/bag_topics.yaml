@@ -12,6 +12,18 @@ methods:
     /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
     /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
     /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+  disparity_extender_functional:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
+  global_centerline_pure_pursuit:
+    /scan: sensor_msgs/msg/LaserScan
+    /odom: nav_msgs/msg/Odometry
+    /drive_vda_shadow: ackermann_msgs/msg/AckermannDriveStamped
+    /f1tenth_gym/experiment_status: vda_rhp_msgs/msg/ExperimentStatus
+    /vda_benchmark/ground_truth/odom: nav_msgs/msg/Odometry
   mapless_rh_highspeed_hybrid:
     /scan: sensor_msgs/msg/LaserScan
     /odom: nav_msgs/msg/Odometry

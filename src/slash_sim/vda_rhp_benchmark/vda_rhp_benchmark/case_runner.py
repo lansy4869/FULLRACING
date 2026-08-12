@@ -128,6 +128,14 @@ _CONTROLLER_NODE_FQN_BY_PAYLOAD = MappingProxyType(
             "bdevan5_ftg_functional",
         ): "/bdevan5_ftg_functional",
         (
+            "spaceracing_2026",
+            "disparity_extender_functional",
+        ): "/disparity_extender_functional",
+        (
+            "spaceracing_2026",
+            "global_centerline_pure_pursuit",
+        ): "/global_centerline_pure_pursuit",
+        (
             "vda_rhp_benchmark",
             "vda_rhp_battle_fast2_baseline",
         ): "/wall_following2",
@@ -3245,6 +3253,8 @@ def _validate_production_manifest(
             ("spaceracing_2026", "mapless_rh_sn_lptg_async_shadow"),
             ("spaceracing_2026", "mapless_rh_sn_lptg_async_active"),
             ("spaceracing_2026", "bdevan5_ftg_functional"),
+            ("spaceracing_2026", "disparity_extender_functional"),
+            ("spaceracing_2026", "global_centerline_pure_pursuit"),
             ("vda_rhp_benchmark", "vda_rhp_battle_fast2_baseline"),
         }
         else "output_topic"

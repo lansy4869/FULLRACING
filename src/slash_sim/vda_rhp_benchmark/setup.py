@@ -7,13 +7,17 @@ package_name = "vda_rhp_benchmark"
 
 
 def config_data_files():
-    """Install only the Battle/v9 runtime closure, not legacy experiments."""
+    """Install the reviewed Battle/v9 and paper-baseline runtime closure."""
     allowed = {
         Path("config/bag_topics.yaml"),
         Path("config/gates.yaml"),
         Path("config/rosbag_qos.yaml"),
         Path("config/cases/mco_battle_fast2_baseline_lap.yaml"),
         Path("config/cases/mco_mapless_rh_local_time_gain_lap.yaml"),
+        Path("config/cases/mco_bdevan5_ftg_functional_lap.yaml"),
+        Path("config/cases/mco_disparity_extender_lap.yaml"),
+        Path("config/cases/mco_global_pure_pursuit_lap.yaml"),
+        Path("config/cases/mco_rhp_fixed_lap.yaml"),
     }
     grouped = {}
     for path in sorted(allowed):

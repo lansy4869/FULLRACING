@@ -1,0 +1,168 @@
+case_id: mco_disparity_extender_lap
+run_id: disparity_extender_mco_lap
+method: disparity_extender_functional
+algorithm_source_url: https://www.nathanotterness.com/2019/04/the-disparity-extender-algorithm-and.html
+adaptation_kind: independent_description_based_implementation
+adaptation_notice: >-
+  Independent Apache-2.0 implementation from the public algorithm description;
+  no third-party source code was copied. Tie-breaking and numerical speed
+  parameters are FULLRACING experiment choices rather than author defaults.
+track: mco
+seed: 1
+ros_domain_id: 168
+vehicle_ros_domain_id: 10
+ros_localhost_only: true
+duration_s: 120.0
+bridge_drive_topic: /drive_sim
+planner_drive_topic: /drive_vda_shadow
+auto_reset_on_collision: false
+relay_enabled: true
+map_base: /home/jetson/simple_f1tenth_drl/maps/mco
+map_yaml: /home/jetson/simple_f1tenth_drl/maps/mco.yaml
+map_image: /home/jetson/simple_f1tenth_drl/maps/mco.png
+centerline_csv: /home/jetson/simple_f1tenth_drl/maps/mco_centerline.csv
+benchmark_mode: true
+vehicle_contract_path: package://vda_rhp_planner/config/vehicle.yaml
+vehicle_contract_sha256: ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+ground_truth_odom_topic: /vda_benchmark/ground_truth/odom
+command_timeout_s: 0.20
+vehicle_length: 0.50
+vehicle_width: 0.29
+vehicle_wheelbase: 0.25
+vehicle_lf: 0.125
+vehicle_lr: 0.125
+laser_x_offset: 0.12
+publish_path: false
+publish_markers: false
+publish_map: false
+topics:
+  - /scan
+  - /odom
+  - /drive_vda_shadow
+  - /f1tenth_gym/experiment_status
+  - /vda_benchmark/ground_truth/odom
+processes:
+  - name: bridge
+    role: simulator
+    argv:
+      - ros2
+      - run
+      - f1tenth_gym_ros_bridge
+      - f1tenth_gym_bridge
+      - --ros-args
+      - -p
+      - benchmark_mode:=true
+      - -p
+      - vehicle_contract_path:=package://vda_rhp_planner/config/vehicle.yaml
+      - -p
+      - vehicle_contract_sha256:=ac5b5a12d6452c08e65155e42f9ef03fa6ca3df09493d031d0c3d84e9c7c13c7
+      - -p
+      - map_base:=/home/jetson/simple_f1tenth_drl/maps/mco
+      - -p
+      - centerline_csv:=/home/jetson/simple_f1tenth_drl/maps/mco_centerline.csv
+      - -p
+      - timestep:=0.02
+      - -p
+      - drive_topic:=/drive_sim
+      - -p
+      - scan_topic:=/scan
+      - -p
+      - odom_topic:=/odom
+      - -p
+      - ground_truth_odom_topic:=/vda_benchmark/ground_truth/odom
+      - -p
+      - auto_reset_on_collision:=false
+      - -p
+      - command_timeout_s:=0.20
+      - -p
+      - vehicle_length:=0.50
+      - -p
+      - vehicle_width:=0.29
+      - -p
+      - vehicle_wheelbase:=0.25
+      - -p
+      - vehicle_lf:=0.125
+      - -p
+      - vehicle_lr:=0.125
+      - -p
+      - laser_x_offset:=0.12
+      - -p
+      - publish_path:=false
+      - -p
+      - publish_markers:=false
+      - -p
+      - publish_map:=false
+      - -p
+      - use_sim_time:=false
+    startup_timeout_s: 120.0
+    shutdown_timeout_s: 5.0
+    required: true
+  - name: disparity_extender
+    role: controller
+    environment:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+    argv:
+      - ros2
+      - run
+      - spaceracing_2026
+      - disparity_extender_functional
+      - --ros-args
+      - -p
+      - scan_topic:=/scan
+      - -p
+      - drive_topic:=/drive_vda_shadow
+      - -p
+      - expected_beam_count:=1080
+      - -p
+      - expected_field_of_view_rad:=4.7
+      - -p
+      - field_of_view_tolerance_rad:=0.001
+      - -p
+      - forward_half_angle_rad:=1.5707963267948966
+      - -p
+      - disparity_threshold_m:=0.20
+      - -p
+      - vehicle_half_width_m:=0.145
+      - -p
+      - safety_margin_m:=0.10
+      - -p
+      - maximum_lidar_distance_m:=10.0
+      - -p
+      - rear_side_safe_distance_m:=0.50
+      - -p
+      - stop_distance_m:=0.45
+      - -p
+      - full_speed_distance_m:=3.00
+      - -p
+      - minimum_progress_speed_mps:=1.20
+      - -p
+      - maximum_speed_mps:=3.00
+      - -p
+      - maximum_lateral_acceleration_mps2:=2.20
+      - -p
+      - wheelbase_m:=0.25
+      - -p
+      - maximum_steering_rad:=0.4189
+      - -p
+      - use_sim_time:=false
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true
+  - name: relay
+    role: relay
+    argv:
+      - ros2
+      - run
+      - vda_rhp_benchmark
+      - vda_rhp_run_case
+      - --relay
+      - --input-topic
+      - /drive_vda_shadow
+      - --output-topic
+      - /drive_sim
+    startup_timeout_s: 15.0
+    shutdown_timeout_s: 5.0
+    required: true

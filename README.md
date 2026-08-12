@@ -121,7 +121,43 @@ runtime_generated/            本机构建产物（忽略）
 results/                      rosbag 与 metrics（忽略）
 ```
 
-benchmark 源目录里仍保留少量上游研究 case 供溯源；正式安装和一键工具只支持矩阵锁指定的两份 MCO canonical template，并由生成器重绑 AUT/GBR 地图。不要直接运行未列入矩阵的旧 YAML。
+benchmark 源目录里仍保留少量上游研究 case 供溯源；Battle/v9 一键入口只支持
+原六格矩阵锁指定的两份 MCO template，论文入口另有六份显式白名单 template。
+两条入口都会由生成器重绑 AUT/GBR 地图；不要直接运行未列入任一矩阵的旧 YAML。
+
+## 论文 baseline 实验
+
+论文实验使用独立的 `config/paper_baseline_campaign.yaml` 和
+`tools/paper_case_projection.py`；它们不会改变上面的 Battle/v9 六格复现矩阵。
+当前冻结的方法为：
+
+- `battle`：用户提供并按字节冻结的实车工程基线，不宣称是论文原作者实现；
+- `ftg`：固定 BDEvan5 commit 的行为型功能适配，不宣称是 Sezer--Gokasan 原代码；
+- `disparity`：根据 Otterness 公开算法说明独立实现，未复制第三方代码；
+- `rhp_fixed`：Kusuma--Kim 2025 全文指导的独立功能复现，使用 OSQP/LTV
+  后端，不是作者 CasADi/IPOPT NMPC 的精确复刻；
+- `v9`：本文候选方法；
+- `global_pp`：使用完整中心线和仿真器 reset-relative 位姿的 Pure Pursuit，
+  仅作为 map-aware 系统上界，严禁混入 mapless 排名。
+
+先构建与当前 commit 匹配的 overlay，再用全新结果根运行单格：
+
+```bash
+./fullracing build
+./fullracing paper-case mco disparity 12345 15 \
+  results/paper_smoke_mco_disparity
+```
+
+paper matrix 中的 `anchor` 只做固定 RNG=12345 的描述性复现；10 个全新、
+真实传入 Gym 的 `pilot_seeds` 用于估计 paired 方差，不能直接当确认性显著性
+结论。正式确认实验应根据 pilot 功效计算另建新版本矩阵，且每赛道不少于 30 个
+全新 paired seeds。碰撞、120 秒未完圈和控制器 DNF 都必须保留；基础设施失败
+单列，不得删除不利运行或伪造惩罚圈时。
+
+当前 `native_as_configured` profile 的速度上限并不相同（RHP 1.0 m/s、Battle
+约 2.7 m/s、FTG 5.0 m/s 等），所以它比较的是“原生配置端到端系统”，不是纯路径
+算法。论文应另做相同速度/转角/加速度 envelope 的次要实验，并同时报告两张表。
+一次六方法三赛道 anchor 约 0.8 小时/0.7 GiB；10-seed pilot 约 8 小时/7 GiB。
 
 依赖 commit、Python 精确版本和九个地图资产 SHA256 都在 `config/` 中冻结。`simple_f1tenth_drl` 根目录没有可确认的 LICENSE，因此地图由使用者从固定上游 commit 获取，本仓库不重新分发。
 
