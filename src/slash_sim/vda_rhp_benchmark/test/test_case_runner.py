@@ -771,11 +771,14 @@ def test_default_recorder_uses_resolved_qos_case_output_and_exact_topic_order(
             return qos_path.resolve()
         return (PACKAGE_ROOT / "config" / name).resolve()
 
-    manifest = valid_manifest()
+    manifest_data = valid_manifest().to_dict()
+    manifest_data["processes"][0]["startup_timeout_s"] = 120.0
+    manifest = CaseManifest.from_dict(manifest_data)
     runner, _, _, _ = make_runner(
         tmp_path,
         manifest=manifest,
         recorder_spec=None,
+        monitor_spec=None,
         config_path_resolver=resolve_config,
     )
     target = result_directory(tmp_path / "results/vda_rhp", manifest)
@@ -790,6 +793,8 @@ def test_default_recorder_uses_resolved_qos_case_output_and_exact_topic_order(
         str(target / "bag/recording"),
         *manifest.topics,
     )
+    assert runner._recorder_spec.startup_timeout_s == 1.0
+    assert runner._monitor_spec.startup_timeout_s == 1.0
     runner.prepare()
     params = yaml.safe_load((target / "params.yaml").read_text(encoding="utf-8"))
     assert params["evidence_config"] == {

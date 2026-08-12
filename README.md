@@ -61,11 +61,11 @@ FULLRACING_MAP_SOURCE=/home/jetson/simple_f1tenth_drl \
 ./fullracing sim full --results results/full_01
 ```
 
-所有结果根目录必须是新路径；工具拒绝覆盖已有证据。中断后可在相同矩阵下追加 `--resume`，已经具有完整 `metrics.json` 和 cleanup proof 的 cell 不会重跑。
+所有结果根目录必须是新路径；工具拒绝覆盖已有证据。`--resume` 只允许从完整 cell 边界继续，已经具有完整 `metrics.json` 和 cleanup proof 的 cell 不会重跑；如果中断留下半成品 cell，应保留它作为失败记录并换一个全新结果根，不得删除后伪装成无中断运行。
 
 六组正式 case 固定使用 `simulator_scan_seed=12345`、`start_index=1`、`dt=0.02 s`。旧证据目录名里的 `seed_001` 只是历史标签；当时 Gym 未显式传参而实际也使用默认 RNG 12345。FULLRACING 把标签修正为 `seed_12345`，物理随机条件不变，但不再沿用会误导的旧命名。
 
-Jetson 冷启动时 Gym 的 Numba/LLVM 首次编译可能超过 15 秒；矩阵只为 bridge 启动握手预留 120 秒，这段时间发生在计时车辆运行之前，不改变每个 case 的 15/120 秒评测时长。工具不依赖机器上偶然存在的 JIT cache。
+Jetson 冷启动时 Gym 的 Numba/LLVM 首次编译可能超过 15 秒；矩阵只把 simulator bridge 的启动握手预算设为 120 秒，内部 recorder/monitor 仍跟随非 simulator 进程的 15 秒预算。这段时间发生在计时车辆运行之前，不改变每个 case 的 15/120 秒评测时长。工具不依赖机器上偶然存在的 JIT cache。
 
 环境也可单独核验：
 

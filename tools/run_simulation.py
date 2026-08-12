@@ -22,6 +22,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 MATRIX_PATH = ROOT / "config/full_sim_matrix.yaml"
 RUN_CASE = ROOT / "tools/run_case.sh"
+VERIFY_OVERLAY = ROOT / "tools/verify_overlay.sh"
 STATUS_FIELDS = (
     "index",
     "cell_id",
@@ -513,6 +514,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     _matrix, selected = load_matrix(args.profile)
+    subprocess.run(("bash", str(VERIFY_OVERLAY)), cwd=str(ROOT), check=True)
     root = initialize_root(args.results, args.resume)
     bind_profile(root, args.profile, selected, args.resume)
     environment = os.environ.copy()
@@ -607,7 +609,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     expected_variant=variant,
                     expected_duration_s=duration,
                 )
-            except CampaignError as error:
+            except (
+                CampaignError,
+                KeyError,
+                TypeError,
+                ValueError,
+                OSError,
+            ) as error:
                 append_status(
                     root,
                     {

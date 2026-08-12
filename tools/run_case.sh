@@ -43,6 +43,7 @@ for required in \
   "$ROS_SETUP" \
   "$OVERLAY/local_setup.bash" \
   "$ROOT/tools/clean_path.sh" \
+  "$ROOT/tools/verify_overlay.sh" \
   "$ROOT/tools/generate_case.py" \
   "$ROOT/scripts/run_vda_rhp_benchmark.sh" \
   "$ROOT/tools/write_case_identity.py"; do
@@ -51,6 +52,7 @@ for required in \
     exit 3
   }
 done
+bash "$ROOT/tools/verify_overlay.sh"
 
 FULLRACING_F110_ROOT="$F110_ROOT" FULLRACING_MAP_ROOT="$MAP_ROOT" \
   python3 "$ROOT/tools/check_environment.py"
@@ -160,6 +162,7 @@ IDENTITY_INPUTS=(
   "$ROOT/tools/generate_case.py"
   "$ROOT/tools/run_case.sh"
   "$ROOT/tools/clean_path.sh"
+  "$ROOT/tools/verify_overlay.sh"
   "$ROOT/scripts/run_vda_rhp_benchmark.sh"
   "$ROOT/src/slash_navigation/vda_rhp_planner/config/vehicle.yaml"
   "$ROOT/src/slash_sim/vda_rhp_benchmark/config/bag_topics.yaml"

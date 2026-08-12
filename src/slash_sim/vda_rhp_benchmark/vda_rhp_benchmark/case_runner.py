@@ -1492,6 +1492,11 @@ class CaseRunner:
             events_path
         )
         self._startup_probe = startup_probe
+        auxiliary_startup_timeout_s = max(
+            process.startup_timeout_s
+            for process in manifest.processes
+            if process.role != "simulator"
+        )
         if monitor_spec is None:
             monitor_spec = ProcessSpec.from_dict(
                 {
@@ -1510,9 +1515,7 @@ class CaseRunner:
                         "--planner-topic",
                         manifest.planner_drive_topic,
                     ],
-                    "startup_timeout_s": max(
-                        process.startup_timeout_s for process in manifest.processes
-                    ),
+                    "startup_timeout_s": auxiliary_startup_timeout_s,
                     "shutdown_timeout_s": max(
                         process.shutdown_timeout_s for process in manifest.processes
                     ),
@@ -1567,9 +1570,7 @@ class CaseRunner:
                         str(bag_target),
                     ]
                     + list(manifest.topics),
-                    "startup_timeout_s": max(
-                        process.startup_timeout_s for process in manifest.processes
-                    ),
+                    "startup_timeout_s": auxiliary_startup_timeout_s,
                     "shutdown_timeout_s": max(
                         process.shutdown_timeout_s for process in manifest.processes
                     ),

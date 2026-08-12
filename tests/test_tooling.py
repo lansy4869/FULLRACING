@@ -59,6 +59,16 @@ def test_clean_path_excludes_the_old_workspace():
     assert "/opt/ros/foxy/bin" in source
 
 
+def test_formal_entrypoints_require_the_current_head_overlay():
+    verifier = (ROOT / "tools/verify_overlay.sh").read_text(encoding="utf-8")
+    case_runner = (ROOT / "tools/run_case.sh").read_text(encoding="utf-8")
+    campaign = (ROOT / "tools/run_simulation.py").read_text(encoding="utf-8")
+    assert "git -C \"$ROOT\" rev-parse --short=12 HEAD" in verifier
+    assert "simulation-$SOURCE_KEY" in verifier
+    assert "verify_overlay.sh" in case_runner
+    assert "VERIFY_OVERLAY" in campaign
+
+
 def test_full_matrix_is_sequential_complete_and_balanced():
     matrix, profile = load_matrix("full")
     assert matrix["execution_mode"] == "sequential_only"

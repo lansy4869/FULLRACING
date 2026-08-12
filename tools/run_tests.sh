@@ -13,6 +13,7 @@ F110_ROOT="${FULLRACING_F110_ROOT:-$ROOT/.deps/f1tenth_gym}"
 MAP_ROOT="${FULLRACING_MAP_ROOT:-$ROOT/.deps/simple_f1tenth_drl/maps}"
 OVERLAY="$ROOT/runtime_generated/simulation/install"
 
+bash "$ROOT/tools/verify_overlay.sh"
 [[ -f "$ROS_SETUP" && -f "$OVERLAY/local_setup.bash" ]] || {
   echo "simulation overlay is unavailable; run ./fullracing build first" >&2
   exit 2
