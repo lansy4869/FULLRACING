@@ -2,6 +2,12 @@ schema: fullracing.paper_baseline_campaign
 schema_version: 1
 execution_mode: sequential_only
 title: LiDAR-first mapless racing baselines with a map-aware upper bound
+references:
+  follow_the_gap_original: https://doi.org/10.1016/j.robot.2012.05.021
+  bdevan5_f1tenth_benchmarks: https://github.com/BDEvan5/f1tenth_benchmarks
+  disparity_extender_description: https://www.nathanotterness.com/2019/04/the-disparity-extender-algorithm-and.html
+  rhp_2025: https://doi.org/10.1007/s12555-025-0581-9
+  pure_pursuit_original: https://publications.ri.cmu.edu/implementation-of-the-pure-pursuit-path-tracking-algorithm
 conditions:
   timestep_s: 0.02
   command_timeout_s: 0.20
@@ -92,12 +98,40 @@ profiles:
     seeds: [12345]
     tracks: [mco]
     methods: [battle, ftg, disparity, rhp_fixed, v9, global_pp]
+    cells:
+      - {track: mco, method: battle, seed: 12345}
+      - {track: mco, method: ftg, seed: 12345}
+      - {track: mco, method: disparity, seed: 12345}
+      - {track: mco, method: rhp_fixed, seed: 12345}
+      - {track: mco, method: v9, seed: 12345}
+      - {track: mco, method: global_pp, seed: 12345}
     performance_claim: false
   anchor:
     duration_s: 120.0
     seeds: [12345]
     tracks: [mco, aut, gbr]
     methods: [battle, ftg, disparity, rhp_fixed, v9, global_pp]
+    # Explicit, immutable order. The descriptive anchor is intentionally
+    # counter-ordered across tracks to reduce cold-start/thermal confounding.
+    cells:
+      - {track: mco, method: battle, seed: 12345}
+      - {track: mco, method: ftg, seed: 12345}
+      - {track: mco, method: disparity, seed: 12345}
+      - {track: mco, method: rhp_fixed, seed: 12345}
+      - {track: mco, method: v9, seed: 12345}
+      - {track: mco, method: global_pp, seed: 12345}
+      - {track: aut, method: global_pp, seed: 12345}
+      - {track: aut, method: v9, seed: 12345}
+      - {track: aut, method: rhp_fixed, seed: 12345}
+      - {track: aut, method: disparity, seed: 12345}
+      - {track: aut, method: ftg, seed: 12345}
+      - {track: aut, method: battle, seed: 12345}
+      - {track: gbr, method: disparity, seed: 12345}
+      - {track: gbr, method: v9, seed: 12345}
+      - {track: gbr, method: battle, seed: 12345}
+      - {track: gbr, method: global_pp, seed: 12345}
+      - {track: gbr, method: ftg, seed: 12345}
+      - {track: gbr, method: rhp_fixed, seed: 12345}
     performance_claim: descriptive_reproduction_only
   pilot:
     duration_s: 120.0

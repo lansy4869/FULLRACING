@@ -18,6 +18,8 @@ Usage:
   ./fullracing case TRACK {battle|v9} DURATION_S NEW_RESULTS_ROOT
   ./fullracing sim {smoke|mco|full} --results NEW_CAMPAIGN_ROOT [--resume]
   ./fullracing paper-case TRACK METHOD SCAN_SEED DURATION_S NEW_RESULTS_ROOT
+  ./fullracing paper-campaign {smoke|anchor} --results NEW_CAMPAIGN_ROOT [--resume]
+  ./fullracing paper-summary CAMPAIGN_ROOT
 
 Simulation is localhost-only and uses /drive_vda_shadow -> /drive_sim. This
 entrypoint never starts VESC, Livox, f1tenth_stack, or the public /drive topic.
@@ -36,6 +38,8 @@ case "$COMMAND" in
   case) exec bash "$ROOT/tools/run_case.sh" "$@" ;;
   sim) exec python3 "$ROOT/tools/run_simulation.py" "$@" ;;
   paper-case) exec bash "$ROOT/tools/run_paper_case.sh" "$@" ;;
+  paper-campaign) exec python3 "$ROOT/tools/run_paper_campaign.py" "$@" ;;
+  paper-summary) exec python3 "$ROOT/tools/summarize_paper_campaign.py" "$@" ;;
   -h|--help|help) usage ;;
   *) usage ;;
 esac

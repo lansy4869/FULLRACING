@@ -152,6 +152,40 @@ def test_pilot_seeds_recompute_from_documented_formula_and_are_disjoint():
     assert matrix["anchor_seed"]["value"] not in observed
 
 
+@pytest.mark.parametrize("profile_name", ("smoke", "anchor"))
+def test_executable_paper_profiles_freeze_an_exact_unique_cell_order(profile_name):
+    matrix = yaml.safe_load(
+        (ROOT / "config/paper_baseline_campaign.yaml").read_text(encoding="utf-8")
+    )
+    profile = matrix["profiles"][profile_name]
+    cells = profile["cells"]
+    observed = [
+        (cell["track"], cell["method"], cell["seed"])
+        for cell in cells
+    ]
+    expected = {
+        (track, method, seed)
+        for track in profile["tracks"]
+        for method in profile["methods"]
+        for seed in profile["seeds"]
+    }
+    assert len(observed) == len(set(observed)) == len(expected)
+    assert set(observed) == expected
+    assert all(track in matrix["tracks"] for track, _, _ in observed)
+    assert all(method in matrix["methods"] for _, method, _ in observed)
+
+
+def test_paper_registry_locks_primary_reference_urls():
+    matrix = yaml.safe_load(
+        (ROOT / "config/paper_baseline_campaign.yaml").read_text(encoding="utf-8")
+    )
+    references = matrix["references"]
+    assert references["follow_the_gap_original"].startswith("https://doi.org/")
+    assert references["rhp_2025"].startswith("https://doi.org/")
+    assert "nathanotterness.com" in references["disparity_extender_description"]
+    assert "publications.ri.cmu.edu" in references["pure_pursuit_original"]
+
+
 def test_paper_identity_wrapper_binds_its_own_provenance_tools():
     text = (ROOT / "tools/run_paper_case.sh").read_text(encoding="utf-8")
     for path in (

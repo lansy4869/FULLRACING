@@ -148,6 +148,20 @@ benchmark 源目录里仍保留少量上游研究 case 供溯源；Battle/v9 一
   results/paper_smoke_mco_disparity
 ```
 
+完整的固定 seed 描述性 anchor 会按矩阵中显式冻结的顺序依次运行 18 格，
+并将预生成 manifest、矩阵锁、追加式状态和汇总表放在同一结果根：
+
+```bash
+./fullracing paper-campaign anchor \
+  --results results/paper_anchor_$(git rev-parse --short=7 HEAD)
+./fullracing paper-summary \
+  results/paper_anchor_$(git rev-parse --short=7 HEAD)
+```
+
+输出的 `summary.csv`、`summary.md` 和 `summary.json` 将证据有效性与比赛结果
+分开；碰撞或 120 秒未完圈仍是有效的算法负结果，圈时保持为空，不会伪造为
+120 秒。`global_pp` 只出现在 map-aware upper-bound 分组。
+
 paper matrix 中的 `anchor` 只做固定 RNG=12345 的描述性复现；10 个全新、
 真实传入 Gym 的 `pilot_seeds` 用于估计 paired 方差，不能直接当确认性显著性
 结论。正式确认实验应根据 pilot 功效计算另建新版本矩阵，且每赛道不少于 30 个
