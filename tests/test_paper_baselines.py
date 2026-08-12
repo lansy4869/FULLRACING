@@ -20,6 +20,10 @@ for source_root in (
         sys.path.insert(0, str(source_root))
 
 from vda_rhp_benchmark.manifest import CaseManifest  # noqa: E402
+from vda_rhp_benchmark.offline_evaluator import (  # noqa: E402
+    EvidenceFinalizationError,
+    _expected_controller_mode,
+)
 from vda_rhp_benchmark.runtime_config import (  # noqa: E402
     load_method_topic_profile,
 )
@@ -157,3 +161,21 @@ def test_paper_identity_wrapper_binds_its_own_provenance_tools():
         "$ROOT/src/slash_navigation/spaceracing_2026/package.xml",
     ):
         assert path in text
+
+
+@pytest.mark.parametrize("method", ("disparity", "global_pp"))
+def test_new_paper_baselines_have_exact_offline_evaluator_identity(method):
+    projection = load_projection()
+    case = projection.derive_case(
+        ROOT,
+        ROOT / ".deps/simple_f1tenth_drl/maps",
+        "mco",
+        method,
+        12345,
+        15.0,
+    )
+    assert _expected_controller_mode(case, case["method"]) is None
+    controller = [p for p in case["processes"] if p["role"] == "controller"][0]
+    controller["argv"][3] = "wrong_executable"
+    with pytest.raises(EvidenceFinalizationError, match="payload is invalid"):
+        _expected_controller_mode(case, case["method"])

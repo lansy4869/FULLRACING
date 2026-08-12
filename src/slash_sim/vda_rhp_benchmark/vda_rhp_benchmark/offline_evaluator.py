@@ -60,6 +60,8 @@ _FOUNDATION_METHODS = frozenset(
     {
         "battle_fast2_download_baseline",
         "bdevan5_ftg_functional",
+        "disparity_extender_functional",
+        "global_centerline_pure_pursuit",
         "mapless_rh_highspeed_hybrid",
         "mapless_rh_highspeed_hybrid_fresh",
         "mapless_rh_continuous_v8",
@@ -900,6 +902,44 @@ def _expected_controller_mode(manifest, method):
         ):
             raise EvidenceFinalizationError(
                 "BDEvan5 FTG manifest controller payload is invalid"
+            )
+        return None
+    paper_baseline_payloads = {
+        "disparity_extender_functional": (
+            "run",
+            "spaceracing_2026",
+            "disparity_extender_functional",
+        ),
+        "global_centerline_pure_pursuit": (
+            "run",
+            "spaceracing_2026",
+            "global_centerline_pure_pursuit",
+        ),
+    }
+    if method in paper_baseline_payloads:
+        processes = manifest.get("processes")
+        if not isinstance(processes, list):
+            raise EvidenceFinalizationError(
+                "paper baseline manifest must contain controller processes"
+            )
+        controllers = [
+            process
+            for process in processes
+            if isinstance(process, Mapping)
+            and process.get("role") == "controller"
+        ]
+        if len(controllers) != 1:
+            raise EvidenceFinalizationError(
+                "paper baseline manifest must contain exactly one controller role"
+            )
+        argv = controllers[0].get("argv")
+        if (
+            not isinstance(argv, list)
+            or not all(isinstance(item, str) for item in argv)
+            or tuple(argv[1:4]) != paper_baseline_payloads[method]
+        ):
+            raise EvidenceFinalizationError(
+                "paper baseline manifest controller payload is invalid"
             )
         return None
     if method in {
