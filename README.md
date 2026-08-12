@@ -32,6 +32,8 @@ v9 在 Battle 的局部反应基础上加入连续安全速度、候选轨迹滚
 
 这些是历史参考，不是对任意机器或实车的保证。新运行只依据自己生成的 rosbag、metrics、cleanup proof 和语义审计作结论。
 
+2026-08-12 已在这个全新工作空间完成一轮独立的六格正式复现，结果为 `infrastructure=PASS`、`performance=PASS`、`absolute_clearance=FAIL`。精确圈时、输入身份、校验和与限制记录在 [`docs/evidence/2026-08-12-battle-v9-full-simulation.md`](docs/evidence/2026-08-12-battle-v9-full-simulation.md)。
+
 ## 从零复现
 
 要求：Ubuntu 20.04、ROS 2 Foxy、Python 3.8，以及约 250 MB 的完整六组 rosbag 空间。
@@ -139,6 +141,8 @@ ros2 launch fullracing_bringup hardware_shadow.launch.py \
 ```
 
 它会启动传感器到 guard 的隔离链，但没有 VESC、Ackermann-to-VESC 或自动 arm 路径，`/v5_hw/ackermann_cmd` 也没有执行器消费者。本次交付只做静态合同和单元测试，不会在无人看护时启动它。
+
+硬件 shadow 不是仅靠本仓库即可从零启动的仿真闭包：`livox_ros_driver2` 和 `pointcloud_to_laserscan` 必须由外部 ROS underlay/系统安装提供，VESC 包不在此阶段依赖内；该 launch 也不提供 `/odom` 发布者。缺少这些现场依赖时应停在仿真，不得借用旧工作区的残留 overlay 绕过检查。
 
 ## License
 
